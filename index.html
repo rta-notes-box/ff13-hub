@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<title>FF13 RTA ハブ</title>
+<style>
+  :root {
+    --bg: #101418;
+    --bar: #181e24;
+    --line: #2a333c;
+    --text: #dfe6ec;
+    --muted: #8a97a3;
+    --accent: #5ec8e0;
+    --note-ratio: 3;   /* ノート : ツール の横幅比 */
+    --tool-ratio: 2;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "UD Digi Kyokasho NK", "UD Digi Kyokasho NK-R", "UD デジタル 教科書体 NK-R", "UD デジタル 教科書体 NK", "Meiryo", sans-serif;
+    font-size: 14px;
+  }
+
+  /* 上部バー */
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 2px 10px;
+    padding: 0 6px;
+    background: var(--bar);
+    border-bottom: 1px solid var(--line);
+    flex: none;
+  }
+  .group { display: flex; align-items: stretch; gap: 2px; }
+  [hidden] { display: none !important; }
+  .spacer { flex: 1; }
+  nav button, nav summary {
+    appearance: none;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    padding: 8px 10px 6px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  nav button:hover, nav summary:hover { color: var(--text); }
+  nav button:focus-visible, nav summary:focus-visible, nav select:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: -2px;
+  }
+  nav button[aria-pressed="true"] { color: var(--text); border-bottom-color: var(--accent); }
+  nav kbd {
+    font: inherit;
+    font-size: 11px;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 0 4px;
+    margin-right: 5px;
+  }
+  nav select {
+    font: inherit;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 3px 6px;
+    margin: 5px 0;
+    max-width: 16em;
+  }
+
+  /* ルート設定 */
+  details { position: relative; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  .route {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    z-index: 10;
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 6px 10px;
+    align-items: center;
+    padding: 10px 12px;
+    background: var(--bar);
+    border: 1px solid var(--line);
+    border-radius: 0 0 6px 6px;
+    white-space: nowrap;
+  }
+  .route select { margin: 0; }
+
+  /* 表示領域 */
+  main { flex: 1; min-height: 0; display: flex; gap: 1px; background: var(--line); }
+  #notePane { flex: var(--note-ratio); min-width: 0; min-height: 0; display: flex; background: var(--bg); }
+  #toolArea { flex: var(--tool-ratio); min-width: 0; min-height: 0; display: grid; gap: 1px; background: var(--line); }
+  main.note #toolArea { display: none; }
+  main.tool #notePane { display: none; }
+  iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+
+  .pane { display: none; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+  .pane header {
+    display: none;
+    justify-content: space-between;
+    padding: 2px 8px;
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--bar);
+  }
+  .pane header a { color: var(--muted); text-decoration: none; }
+  .pane header a:hover { color: var(--accent); }
+
+  #toolArea .pane.active { display: flex; }
+  #toolArea.multi .pane header { display: flex; }
+  #toolArea.rows { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
+  #toolArea.cols { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  #toolArea.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+
+  @media (max-width: 800px) {
+    main { flex-direction: column; }
+    #toolArea.grid { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="group" id="layoutGroup" role="group" aria-label="表示"></div>
+
+  <div class="group" role="group" aria-label="ノート">
+    <button type="button" id="openNote">ノートを開く</button>
+    <button type="button" id="reloadNote" title="シートを読み込み直す(シートを編集したあとに押す)">更新</button>
+    <button type="button" id="prev" title="前の章"><kbd>Alt+,</kbd>◀</button>
+    <select id="sheetSelect" aria-label="ノートのシート"></select>
+    <button type="button" id="next" title="次の章">▶<kbd style="margin:0 0 0 5px">Alt+.</kbd></button>
+    <details id="routeBox">
+      <summary>ルート設定 ▾</summary>
+      <div class="route">
+        <label for="rBio">6章バイオ</label>
+        <select id="rBio"><option value="no">なし</option><option value="yes">あり</option></select>
+        <label for="rEther">5章エーテルスモーク</label>
+        <select id="rEther"><option value="used">使用</option><option value="unused">未使用</option></select>
+        <label for="rFirst">11章</label>
+        <select id="rFirst"><option value="v">ヴェーターラ1st</option><option value="p">ペナンガラン1st</option></select>
+      </div>
+    </details>
+  </div>
+
+  <span class="spacer"></span>
+  <div class="group" id="toolGroup" role="group" aria-label="ツール"></div>
+</nav>
+
+<main id="stage" class="both">
+  <section id="notePane"><iframe id="noteFrame" title="スピードランノート"></iframe></section>
+  <section id="toolArea" class="single"></section>
+</main>
+
+<script>
+/* ===== 設定(ここを編集すれば追加・並べ替えができます) ===== */
+
+const TOOLS = [
+  { name: "チェーンボーナス", url: "https://ossy3126.github.io/ff13-chain-bonus-calculator/" },
+  { name: "ショップ分岐",     url: "https://ossy3126.github.io/ff13-shop-branch/", font: true },
+  { name: "ダメージ計算",     url: "https://ossy3126.github.io/ff13-damage-calc/" },
+  { name: "ドロップ",         url: "https://ossy3126.github.io/FF13_DropTracker/", font: true },
+];
+
+// font: true を付けたツールは、文字をこのフォントに差し替えて表示する
+// (自分でフォントを指定している計算機2つには付けていない)
+const FONT = '"UD Digi Kyokasho NK", "UD Digi Kyokasho NK-R", "UD デジタル 教科書体 NK-R", "UD デジタル 教科書体 NK"';
+
+const SHEET_ID = "1UlxLxXOzRgSueeTQYZqBgUSrMEVwxoGnhtLe3YbzU10";
+
+// "window" … ノートを別の Chrome ウィンドウで開く(いつもの画面そのまま。Dark Reader もいつもの設定)
+// "embed"  … ノートをこのページの左側に埋め込む
+const NOTE_MODE = "embed";
+
+// "window" のとき、ノートのウィンドウを画面の左側にどれだけの幅で開くか(0.6 = 画面の6割)
+const NOTE_WIDTH = 0.6;
+
+// "embed" のときの映し方。"edit" = シート画面(メニュー非表示) / "htmlview" = 閲覧専用の軽い表示
+const SHEET_MODE = "edit";
+
+// chart: true が ◀ ▶ で順送りされる章。need はその分岐を選んだときだけ通る章
+const SHEETS = [
+  { gid: 1531982601, name: "1章", chart: true },
+  { gid: 385424101,  name: "2章", chart: true },
+  { gid: 512000003,  name: "3章", chart: true },
+  { gid: 512000004,  name: "4章", chart: true },
+  { gid: 512000005,  name: "5章", chart: true },
+  { gid: 512000061,  name: "6章バイオなし", chart: true, need: { bio: "no" } },
+  { gid: 512000062,  name: "6章バイオあり", chart: true, need: { bio: "yes" } },
+  { gid: 512000071,  name: "7章(5章でエーテルスモーク使用)",   chart: true, need: { ether: "used" } },
+  { gid: 512000072,  name: "7章(5章でエーテルスモーク未使用)", chart: true, need: { ether: "unused" } },
+  { gid: 512000081,  name: "8章バイオなし", chart: true, need: { bio: "no" } },
+  { gid: 512000082,  name: "8章バイオあり", chart: true, need: { bio: "yes" } },
+  { gid: 512000091,  name: "9章(5章でエーテルスモーク使用)",   chart: true, need: { ether: "used" } },
+  { gid: 512000092,  name: "9章(5章でエーテルスモーク未使用)", chart: true, need: { ether: "unused" } },
+  { gid: 512000100,  name: "10章", chart: true },
+  { gid: 512000111,  name: "11章ヴェーターラ1st",  chart: true, need: { first: "v" } },
+  { gid: 512000112,  name: "11章ペナンガラン1st", chart: true, need: { first: "p" } },
+  { gid: 512000120,  name: "12章", chart: true },
+  { gid: 512000130,  name: "13章", chart: true },
+
+  { gid: 1451707882, name: "Read First" },
+  { gid: 462176230,  name: "事前知識" },
+  { gid: 691106285,  name: "クラッシュ回避方法" },
+  { gid: 148821466,  name: "6章でバイオを習得するか否か" },
+  { gid: 751557756,  name: "バルト1パワースモークなし" },
+  { gid: 1782555395, name: "シドブロウ戦術" },
+  { gid: 818030401,  name: "ヴェーターラ先かペナンガラン先か" },
+  { gid: 1755312961, name: "戦闘集" },
+  { gid: 1243859078, name: "デバフ付与確率計算機" },
+  { gid: 380703555,  name: "メニュー操作&買い物・改造のコマンドのみ" },
+  { gid: 243544593,  name: "敵避けについて" },
+  { gid: 1360637947, name: "適避け参考" },
+  { gid: 1454958098, name: "金策表" },
+  { gid: 872225924,  name: "金策表(スピカ回収あり)" },
+  { gid: 395744374,  name: "金策表(スピカ回収なし)" },
+  { gid: 1057098039, name: "ライトCP" },
+  { gid: 887960038,  name: "スノウCP" },
+  { gid: 664532601,  name: "サッズCP" },
+  { gid: 762500907,  name: "ヴァニラCP" },
+  { gid: 766286955,  name: "スモークドロップ一覧" },
+  { gid: 385424086,  name: "2章(旧・計算表)" },
+];
+
+const LAYOUTS = [
+  { id: "both", name: "ノート+ツール" },
+  { id: "note", name: "ノートのみ" },
+  { id: "tool", name: "ツールのみ" },
+];
+
+/* ===== ここから下は動作部分 ===== */
+
+const $ = (id) => document.getElementById(id);
+const stage = $("stage"), toolArea = $("toolArea"), noteFrame = $("noteFrame");
+const sheetSelect = $("sheetSelect"), routeBox = $("routeBox"), openButton = $("openNote");
+const routeInputs = { bio: $("rBio"), ether: $("rEther"), first: $("rFirst") };
+
+const state = {
+  layout: "both",
+  tool: 0,
+  visible: [0],      // いま表示しているツール(複数可)
+  arrange: "rows",   // 複数表示のときの並べ方: rows=縦 / cols=横 / grid=格子
+  gid: SHEETS[0].gid,
+  lastChart: SHEETS[0].gid,
+  route: { bio: "no", ether: "used", first: "v" },
+};
+try {
+  const saved = JSON.parse(localStorage.getItem("ff13hub.state") || "{}");
+  Object.assign(state, saved, { route: Object.assign(state.route, saved.route) });
+} catch (e) {}
+if (!SHEETS.some((s) => s.gid === state.gid)) state.gid = SHEETS[0].gid;
+if (!LAYOUTS.some((l) => l.id === state.layout)) state.layout = "both";
+if (!(state.tool >= 0 && state.tool < TOOLS.length)) state.tool = 0;
+if (!Array.isArray(state.visible)) state.visible = [state.tool];
+state.visible = [...new Set(state.visible.filter((i) => Number.isInteger(i) && i >= 0 && i < TOOLS.length))].sort();
+if (!state.visible.length) state.visible = [state.tool];
+if (!["rows", "cols", "grid"].includes(state.arrange)) state.arrange = "rows";
+delete state.grid;
+
+let storageOk = false;
+try { localStorage.setItem("ff13hub.test", "1"); localStorage.removeItem("ff13hub.test"); storageOk = true; } catch (e) {}
+
+/* ツールを読み込む。font: true のものはページを取得してフォント指定を足してから表示する */
+async function loadTool(frame, tool) {
+  if (!(tool.font && FONT && storageOk)) { frame.src = tool.url; return; }
+  try {
+    const res = await fetch(tool.url, { cache: "no-cache" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    let html = await res.text();
+    const inject = '<base href="' + tool.url + '"><style>*:not(pre):not(code){font-family:' + FONT + ',sans-serif !important}</style>';
+    html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + inject) : inject + html;
+    frame.srcdoc = html;
+  } catch (e) {
+    frame.src = tool.url;
+  }
+}
+
+function persist() {
+  try { localStorage.setItem("ff13hub.state", JSON.stringify(state)); } catch (e) {}
+}
+
+/* --- ノート --- */
+function inRoute(s) {
+  return !!s.chart && Object.entries(s.need || {}).every(([k, v]) => state.route[k] === v);
+}
+function sheetUrl(gid) {
+  const base = "https://docs.google.com/spreadsheets/d/" + SHEET_ID;
+  if (NOTE_MODE === "window") return base + "/edit?gid=" + gid + "#gid=" + gid;
+  return SHEET_MODE === "htmlview"
+    ? base + "/htmlview?gid=" + gid + "#gid=" + gid
+    : base + "/edit?rm=minimal&gid=" + gid + "#gid=" + gid;
+}
+
+/* ノートを別ウィンドウで開く。開いていればそのウィンドウの中身だけ切り替える */
+let noteWin = null, noteGid = null;
+function openNote(gid, force) {
+  const url = sheetUrl(gid);
+  const alive = noteWin && !noteWin.closed;
+  if (alive && noteGid === gid && !force) return;
+  noteGid = gid;
+  if (alive) {
+    try { noteWin.location.replace(url); return; } catch (e) {}
+  }
+  const left = screen.availLeft || 0, top = screen.availTop || 0;
+  const w = Math.round(screen.availWidth * NOTE_WIDTH), h = screen.availHeight;
+  noteWin = window.open(url, "ff13note",
+    "popup,left=" + left + ",top=" + top + ",width=" + w + ",height=" + h);
+  openButton.textContent = noteWin ? "ノートを開く" : "ポップアップを許可してください";
+}
+/* ---- シートを自分で描く(Web 上に置いたときだけ使える) ----
+   Google からシートの HTML を受け取り、フォントを差し替えて左側に表示する。
+   パソコン上のファイルとして開いたときは Google が中身を渡してくれないので、従来の埋め込みに戻る。 */
+const canRender = location.protocol === "https:" || location.protocol === "http:";
+const sheetCache = new Map();
+let renderToken = 0;
+async function buildSheet(gid) {
+  const res = await fetch("https://docs.google.com/spreadsheets/d/" + SHEET_ID + "/htmlview/sheet?headers=true&gid=" + gid, { credentials: "omit" });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+  const css = [...doc.querySelectorAll("style")].map((el) => el.textContent).join("\n");
+  const view = doc.getElementById("sheets-viewport");
+  if (!view) throw new Error("sheet not found");
+  view.querySelectorAll("script").forEach((el) => el.remove());
+  [...view.children].forEach((el) => { el.style.display = ""; });
+  // シートに貼った画像(sheets-images-rt)は、crossorigin を付けないと Google が表示を拒否する
+  view.querySelectorAll("img").forEach((img) => {
+    if ((img.getAttribute("src") || "").includes("/sheets-images-rt/")) img.setAttribute("crossorigin", "anonymous");
+  });
+  const own = "html,body{margin:0;background:#fff}"
+    + (FONT ? "*{font-family:" + FONT + ",sans-serif !important}" : "")
+    + ".softmerge{overflow:visible !important}"
+    + ".softmerge-inner{overflow:visible !important;white-space:nowrap !important;width:auto !important;min-width:100%}"
+    + ".waffle thead th{position:sticky;top:0;z-index:3}";
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><base href="https://docs.google.com/" target="_blank"><style>'
+    + css + "</style><style>" + own + "</style></head><body>" + view.outerHTML + "</body></html>";
+}
+async function renderSheet(gid, force) {
+  const token = ++renderToken;
+  try {
+    let html = force ? null : sheetCache.get(gid);
+    if (!html) { html = await buildSheet(gid); sheetCache.set(gid, html); }
+    if (token !== renderToken) return;
+    noteFrame.removeAttribute("src");
+    noteFrame.srcdoc = html;
+  } catch (e) {
+    if (token !== renderToken) return;
+    noteFrame.removeAttribute("srcdoc");
+    noteFrame.src = sheetUrl(gid);
+  }
+}
+noteFrame.addEventListener("load", () => {
+  try {
+    const d = noteFrame.contentDocument;
+    if (!d) return;
+    noteFrame.contentWindow.addEventListener("keydown", onKey);
+    d.querySelectorAll("img").forEach((img) => {
+      const retry = () => {
+        if (img.dataset.retried) return;
+        img.dataset.retried = "1";
+        const src = img.src;
+        if (img.hasAttribute("crossorigin")) img.removeAttribute("crossorigin");
+        else img.setAttribute("crossorigin", "anonymous");
+        img.src = "";
+        img.src = src;
+      };
+      if (img.complete && !img.naturalWidth) retry();
+      else img.addEventListener("error", retry, { once: true });
+    });
+    // シート内の「1章｜2章…」のリンクでハブの章を切り替える
+    d.addEventListener("click", (e) => {
+      const a = e.target.closest && e.target.closest("a");
+      const m = a && /[#?&]gid=(\d+)/.exec(a.getAttribute("href") || "");
+      if (!m || !SHEETS.some((x) => x.gid === Number(m[1]))) return;
+      e.preventDefault();
+      showSheet(Number(m[1]));
+    });
+  } catch (e) {}
+});
+
+let shownGid = null;
+function showSheet(gid, open = true) {
+  state.gid = gid;
+  const s = SHEETS.find((x) => x.gid === gid);
+  if (s && s.chart) state.lastChart = gid;
+  if (NOTE_MODE === "window") { if (open) openNote(gid); }
+  else if (shownGid !== gid) {
+    if (canRender) renderSheet(gid); else noteFrame.src = sheetUrl(gid);
+    shownGid = gid;
+  }
+  sheetSelect.value = String(gid);
+  persist();
+}
+function step(dir) {
+  const route = SHEETS.filter(inRoute);
+  let i = route.findIndex((s) => s.gid === state.gid);
+  if (i === -1) {
+    // 資料や別分岐を見ていたら、直前に見ていた章へ戻る
+    const back = route.find((s) => s.gid === state.lastChart) || route[0];
+    showSheet(back.gid);
+    return;
+  }
+  i = Math.max(0, Math.min(route.length - 1, i + dir));
+  showSheet(route[i].gid);
+}
+function buildSheetSelect() {
+  sheetSelect.textContent = "";
+  const groups = [
+    ["チャート(選んだルート)", SHEETS.filter(inRoute)],
+    ["チャート(別の分岐)", SHEETS.filter((s) => s.chart && !inRoute(s))],
+    ["資料", SHEETS.filter((s) => !s.chart)],
+  ];
+  for (const [label, list] of groups) {
+    if (!list.length) continue;
+    const og = document.createElement("optgroup");
+    og.label = label;
+    for (const s of list) og.append(new Option(s.name, String(s.gid)));
+    sheetSelect.append(og);
+  }
+  sheetSelect.value = String(state.gid);
+}
+sheetSelect.addEventListener("change", () => showSheet(Number(sheetSelect.value)));
+openButton.addEventListener("click", () => openNote(state.gid, true));
+if (NOTE_MODE === "window") $("layoutGroup").hidden = true;
+else openButton.hidden = true;
+$("reloadNote").hidden = !(canRender && NOTE_MODE !== "window");
+$("reloadNote").addEventListener("click", () => renderSheet(state.gid, true));
+$("prev").addEventListener("click", () => step(-1));
+$("next").addEventListener("click", () => step(1));
+for (const [key, input] of Object.entries(routeInputs)) {
+  input.value = state.route[key];
+  input.addEventListener("change", () => {
+    state.route[key] = input.value;
+    buildSheetSelect();
+    persist();
+  });
+}
+document.addEventListener("click", (e) => {
+  if (!routeBox.contains(e.target)) routeBox.open = false;
+});
+
+/* --- 表示切り替え --- */
+const layoutButtons = LAYOUTS.map((l) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = l.name;
+  b.addEventListener("click", () => { state.layout = l.id; render(); });
+  $("layoutGroup").append(b);
+  return b;
+});
+layoutButtons[0].insertAdjacentHTML("afterbegin", "<kbd>Alt+0</kbd>");
+
+const toolButtons = [], panes = [];
+TOOLS.forEach((tool, i) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.innerHTML = "<kbd>Alt+" + (i + 1) + "</kbd>";
+  b.append(tool.name);
+  b.title = "クリック: これだけ表示 / Shift+クリック: 並べて表示に追加・解除";
+  b.addEventListener("click", (e) => (e.shiftKey ? toggleTool(i) : showTool(i)));
+  $("toolGroup").append(b);
+  toolButtons.push(b);
+
+  const pane = document.createElement("section");
+  pane.className = "pane";
+  const head = document.createElement("header");
+  const label = document.createElement("span");
+  label.textContent = tool.name;
+  const link = document.createElement("a");
+  link.href = tool.url;
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.textContent = "別タブで開く ↗";
+  head.append(label, link);
+  const frame = document.createElement("iframe");
+  frame.title = tool.name;
+  loadTool(frame, tool);
+  // ツール内にフォーカスがあってもショートカットが効くようにする
+  // (ハブを同じ ossy3126.github.io に置いたときだけ有効)
+  frame.addEventListener("load", () => {
+    try { frame.contentWindow.addEventListener("keydown", onKey); } catch (e) {}
+  });
+  pane.append(head, frame);
+  toolArea.append(pane);
+  panes.push(pane);
+});
+const ARRANGES = [
+  { id: "rows", name: "並べ方: 縦" },
+  { id: "cols", name: "並べ方: 横" },
+  { id: "grid", name: "並べ方: 格子" },
+];
+const allButton = document.createElement("button");
+allButton.type = "button";
+allButton.textContent = "全部";
+allButton.title = "全部のツールを並べて表示 / もう一度押すと1つに戻す";
+allButton.addEventListener("click", () => {
+  state.visible = state.visible.length === TOOLS.length ? [state.tool] : TOOLS.map((_, i) => i);
+  if (state.layout === "note") state.layout = "both";
+  render();
+});
+const arrangeButton = document.createElement("button");
+arrangeButton.type = "button";
+arrangeButton.title = "並べて表示するときの並べ方を切り替え";
+arrangeButton.addEventListener("click", () => {
+  const i = ARRANGES.findIndex((a) => a.id === state.arrange);
+  state.arrange = ARRANGES[(i + 1) % ARRANGES.length].id;
+  render();
+});
+$("toolGroup").append(allButton, arrangeButton);
+
+function showTool(i) {
+  state.tool = i;
+  state.visible = [i];
+  if (state.layout === "note") state.layout = "both";
+  render();
+}
+function toggleTool(i) {
+  if (state.visible.includes(i)) {
+    if (state.visible.length > 1) state.visible = state.visible.filter((x) => x !== i);
+  } else {
+    state.visible = [...state.visible, i].sort();
+  }
+  if (!state.visible.includes(state.tool)) state.tool = state.visible[0];
+  if (state.layout === "note") state.layout = "both";
+  render();
+}
+function render() {
+  stage.className = NOTE_MODE === "window" ? "tool" : state.layout;
+  const multi = state.visible.length > 1;
+  toolArea.className = multi ? "multi " + state.arrange : "single";
+  panes.forEach((p, i) => p.classList.toggle("active", state.visible.includes(i)));
+  toolButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(state.visible.includes(i))));
+  allButton.setAttribute("aria-pressed", String(state.visible.length === TOOLS.length));
+  arrangeButton.textContent = ARRANGES.find((a) => a.id === state.arrange).name;
+  layoutButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(LAYOUTS[i].id === state.layout)));
+  persist();
+}
+
+/* --- ショートカット --- */
+function onKey(e) {
+  if (!e.altKey || e.ctrlKey || e.metaKey) return;
+  const digit = /^Digit(\d)$/.exec(e.code);
+  if (e.code === "Comma") step(-1);
+  else if (e.code === "Period") step(1);
+  else if (digit && digit[1] === "0" && NOTE_MODE !== "window") {
+    const i = LAYOUTS.findIndex((l) => l.id === state.layout);
+    state.layout = LAYOUTS[(i + 1) % LAYOUTS.length].id;
+    render();
+  }
+  else if (digit && Number(digit[1]) >= 1 && Number(digit[1]) <= TOOLS.length) {
+    const i = Number(digit[1]) - 1;
+    if (e.shiftKey) toggleTool(i); else showTool(i);
+  }
+  else return;
+  e.preventDefault();
+}
+document.addEventListener("keydown", onKey);
+
+buildSheetSelect();
+showSheet(state.gid, false);
+render();
+</script>
+</body>
+</html>
