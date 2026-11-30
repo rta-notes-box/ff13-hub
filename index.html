@@ -327,12 +327,18 @@ let renderToken = 0;
 async function buildSheet(gid) {
   const res = await fetch("https://docs.google.com/spreadsheets/d/" + SHEET_ID + "/htmlview/sheet?headers=true&gid=" + gid, { credentials: "omit" });
   if (!res.ok) throw new Error("HTTP " + res.status);
-  const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+  const text = await res.text();
+  const doc = new DOMParser().parseFromString(text, "text/html");
   const css = [...doc.querySelectorAll("style")].map((el) => el.textContent).join("\n");
   const view = doc.getElementById("sheets-viewport");
   if (!view) throw new Error("sheet not found");
   view.querySelectorAll("script").forEach((el) => el.remove());
   [...view.children].forEach((el) => { el.style.display = ""; });
+  // セルの上に浮かせて置いた画像の位置(どの行・列の上か)を、元ページの指定から読み取って覚えておく
+  for (const m of text.matchAll(/posObj\('(\d+)',\s*'([^']+)',\s*(-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)\)/g)) {
+    const el = doc.getElementById(m[2]);
+    if (el) el.setAttribute("data-pos", [m[1], m[3], m[4], m[5], m[6]].join(","));
+  }
   // シートに貼った画像(sheets-images-rt)は、crossorigin を付けないと Google が表示を拒否する
   view.querySelectorAll("img").forEach((img) => {
     if ((img.getAttribute("src") || "").includes("/sheets-images-rt/")) img.setAttribute("crossorigin", "anonymous");
@@ -364,6 +370,23 @@ noteFrame.addEventListener("load", () => {
     const d = noteFrame.contentDocument;
     if (!d) return;
     noteFrame.contentWindow.addEventListener("keydown", onKey);
+    // 浮かせて置いた画像を、覚えておいた行・列の位置に置く
+    const place = () => d.querySelectorAll("[data-pos]").forEach((el) => {
+      const [sheet, row, col, x, y] = el.dataset.pos.split(",");
+      const sheetEl = d.getElementById(sheet);
+      let r = d.getElementById(sheet + "R" + row), c = d.getElementById(sheet + "C" + col);
+      if (!r || !c) return;
+      let top = Number(y), left = Number(x);
+      while (r && r !== sheetEl) { top += r.offsetTop; r = r.offsetParent; }
+      while (c && c !== sheetEl) { left += c.offsetLeft; c = c.offsetParent; }
+      el.style.left = left + "px";
+      el.style.top = top + "px";
+      el.style.display = "block";
+    });
+    place();
+    setTimeout(place, 600);
+    setTimeout(place, 2500);
+    noteFrame.contentWindow.addEventListener("resize", place);
     d.querySelectorAll("img").forEach((img) => {
       const retry = () => {
         if (img.dataset.retried) return;
