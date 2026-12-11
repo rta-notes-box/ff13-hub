@@ -388,6 +388,12 @@ async function buildSheet(gid) {
   if (!view) throw new Error("sheet not found");
   view.querySelectorAll("script").forEach((el) => el.remove());
   [...view.children].forEach((el) => { el.style.display = ""; });
+  // 長いシートは表がいくつかに分かれて届くことがあるので、1つの表にまとめる(固定行を最後まで効かせるため)
+  const tabs = [...view.querySelectorAll("table.waffle")];
+  tabs.slice(1).forEach((t) => {
+    [...t.tBodies].forEach((b) => [...b.rows].forEach((r) => tabs[0].tBodies[0].appendChild(r)));
+    t.remove();
+  });
   // セルの上に浮かせて置いた画像の位置(どの行・列の上か)を、元ページの指定から読み取って覚えておく
   for (const m of text.matchAll(/posObj\('(\d+)',\s*'([^']+)',\s*(-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)\)/g)) {
     const el = doc.getElementById(m[2]);
@@ -499,6 +505,150 @@ async function refreshShown() {
 window.addEventListener("focus", refreshShown);
 document.addEventListener("visibilitychange", refreshShown);
 setInterval(refreshShown, 60000);
+// ---- スプレッドシートと同じ動き(固定行・シート内のジャンプ・ルートの絞り込み) ----
+// 絞り込み(フィルタ表示)の中身。番号: [何行目から, {列: [隠す値]}]
+const FILTERS = {"683355195":[7,{"13":["E","B"],"14":["E","B"],"15":["d1"],"16":["b1"]}],"814469997":[7,{"13":["E","X"],"14":["E","X"],"15":["d1"],"16":["b1"]}],"1059703649":[7,{"13":["N","B"],"14":["N","B"],"15":["d1"],"16":["b1"]}],"185868314":[7,{"13":["N","X"],"14":["N","X"],"15":["d1"],"16":["b1"]}],"1757771961":[7,{"13":["E","B"],"14":["E","B"],"15":["d0"],"16":["b1"]}],"368422312":[7,{"13":["E","B"],"14":["E","B"],"15":["d1"],"16":["b0"]}],"637598731":[7,{"13":["E","B"],"14":["E","B"],"15":["d0"],"16":["b0"]}],"440387028":[7,{"13":["E","X"],"14":["E","X"],"15":["d0"],"16":["b1"]}],"1195630949":[7,{"13":["E","X"],"14":["E","X"],"15":["d1"],"16":["b0"]}],"1015895953":[7,{"13":["E","X"],"14":["E","X"],"15":["d0"],"16":["b0"]}],"973205695":[7,{"13":["N","B"],"14":["N","B"],"15":["d0"],"16":["b1"]}],"1476140759":[7,{"13":["N","B"],"14":["N","B"],"15":["d1"],"16":["b0"]}],"44621822":[7,{"13":["N","B"],"14":["N","B"],"15":["d0"],"16":["b0"]}],"470668854":[7,{"13":["N","X"],"14":["N","X"],"15":["d0"],"16":["b1"]}],"1248154161":[7,{"13":["N","X"],"14":["N","X"],"15":["d1"],"16":["b0"]}],"1563041368":[7,{"13":["N","X"],"14":["N","X"],"15":["d0"],"16":["b0"]}]};
+let pendingJump = null;
+const tagCache = new Map();
+function parseCsv(text) {
+  const rows = [[]]; let cur = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ",") { rows[rows.length - 1].push(cur); cur = ""; }
+    else if (ch === "\n") { rows[rows.length - 1].push(cur); cur = ""; rows.push([]); }
+    else if (ch !== "\r") cur += ch;
+  }
+  rows[rows.length - 1].push(cur);
+  return rows;
+}
+const colName = (n) => (n >= 26 ? String.fromCharCode(64 + Math.floor(n / 26)) : "") + String.fromCharCode(65 + (n % 26));
+// 絞り込みに使う列(隠し列も含む)の中身を取り込む
+async function loadTags(gid, c0, c1) {
+  const key = gid + ":" + c0 + ":" + c1, hit = tagCache.get(key);
+  if (hit && Date.now() - hit.at < FRESH_MS) return hit.rows;
+  try {
+    const res = await fetch("https://docs.google.com/spreadsheets/d/" + SHEET_ID + "/export?format=csv&gid=" + gid + "&range=" + colName(c0) + ":" + colName(c1), { credentials: "omit" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const rows = parseCsv(await res.text());
+    tagCache.set(key, { at: Date.now(), rows });
+    return rows;
+  } catch (e) { return hit ? hit.rows : null; }
+}
+function setupNote(d, place) {
+  const gid = shownGid, v = d.getElementById("sheets-viewport"), table = d.querySelector("table.waffle");
+  if (!v || !table || !table.tBodies[0]) return;
+  const body = table.tBodies[0];
+  // 固定行(スプレッドシートで固定してある上の行)を、スクロールしても上に残す
+  const bar = body.querySelector("th.freezebar-horizontal-handle");
+  const frozen = [];
+  if (bar) { let r = bar.parentElement.previousElementSibling; while (r) { frozen.unshift(r); r = r.previousElementSibling; } }
+  if (frozen.length > 12) frozen.length = 0;
+  let stickyH = 0;
+  const fix = () => {
+    if (!d.defaultView) return;
+    let top = table.tHead ? table.tHead.offsetHeight : 0;
+    frozen.forEach((r, n) => {
+      [...r.cells].forEach((c) => {
+        c.style.position = "sticky";
+        c.style.top = top + "px";
+        c.style.zIndex = c.tagName === "TH" ? "3" : "2";
+        if (c.tagName === "TD" && /^(transparent|rgba\(0, 0, 0, 0\))$/.test(d.defaultView.getComputedStyle(c).backgroundColor)) c.style.backgroundColor = "#fff";
+        if (n === frozen.length - 1) c.style.boxShadow = "0 2px 0 #9aa0a6";
+      });
+      top += r.offsetHeight;
+    });
+    stickyH = top;
+  };
+  fix(); setTimeout(fix, 600); setTimeout(fix, 2500);
+  d.defaultView.addEventListener("resize", fix);
+  const vis = (r) => { while (r && r.style.display === "none") r = r.nextElementSibling; return r; };
+  const toRow = (r) => { r = vis(r); if (r) v.scrollTop += r.getBoundingClientRect().top - v.getBoundingClientRect().top - stickyH; };
+  const jump = (n) => { const th = d.getElementById(gid + "R" + (n - 1)); if (th) toRow(th.parentElement); };
+  // いま画面のいちばん上に見えている行
+  const topRow = () => {
+    const edge = v.getBoundingClientRect().top + stickyH;
+    for (const r of body.rows) { if (frozen.includes(r) || r.style.display === "none") continue; if (r.getBoundingClientRect().bottom > edge + 1) return r; }
+    return null;
+  };
+  // ルートの絞り込み(スプレッドシートの「フィルタ表示」と同じ行を隠す)
+  const fvKey = "ff13hub.fv." + gid;
+  const guess = (a) => {
+    const td = a.closest("td"), tr = td && td.parentElement;
+    if (!tr) return null;
+    const idx = [...tr.cells].indexOf(td), label = tr.textContent;
+    let hr = tr.previousElementSibling;
+    while (hr && !/ダハーカだけ/.test(hr.textContent)) hr = hr.previousElementSibling;
+    const head = hr && hr.cells[idx] ? hr.cells[idx].textContent : "";
+    const e = /エーテル使わない/.test(label) ? "E" : /エーテル使う/.test(label) ? "N" : "";
+    const b = /バイオなし/.test(label) ? "B" : /バイオあり/.test(label) ? "X" : "";
+    if (!e || !b || !head) return null;
+    const dh = /ダハーカだけ|両方/.test(head) ? "d0" : "d1", bt = /バルト2だけ|両方/.test(head) ? "b0" : "b1";
+    return [frozen.length, { 13: [e, b], 14: [e, b], 15: [dh], 16: [bt] }];
+  };
+  const mark = (id) => d.querySelectorAll('a[href*="fvid="]').forEach((a) => {
+    const on = id && new RegExp("fvid=" + id + "(\\D|$)").test(a.getAttribute("href"));
+    const td = a.closest("td");
+    if (td) { td.style.outline = on ? "3px solid #e53935" : ""; td.style.outlineOffset = on ? "-3px" : ""; }
+  });
+  const applyFilter = async (id) => {
+    const keep = topRow();
+    let def = null;
+    if (id) {
+      const a = [...d.querySelectorAll('a[href*="fvid="]')].find((x) => new RegExp("fvid=" + id + "(\\D|$)").test(x.getAttribute("href")));
+      def = FILTERS[id] || (a && guess(a));
+      if (!def) id = null;
+    }
+    let tags = null, c0 = 0;
+    if (def) {
+      const cols = Object.keys(def[1]).map(Number);
+      c0 = Math.min(...cols);
+      tags = await loadTags(gid, c0, Math.max(...cols));
+      if (noteFrame.contentDocument !== d) return;
+      if (!tags) { def = null; id = null; }
+    }
+    for (const r of body.rows) {
+      const m = /R(\d+)$/.exec(r.cells[0] ? r.cells[0].id : "");
+      if (!m) continue;
+      const i = Number(m[1]);
+      let hide = false;
+      if (def && i >= def[0]) { const t = tags[i] || []; hide = Object.entries(def[1]).some(([c, vals]) => vals.includes(t[c - c0] || "")); }
+      r.style.display = hide ? "none" : "";
+    }
+    mark(id);
+    try { if (id) localStorage.setItem(fvKey, id); else localStorage.removeItem(fvKey); } catch (e) {}
+    if (keep && v.scrollTop > 0) toRow(keep);
+    place();
+  };
+  let saved = null;
+  try { saved = localStorage.getItem(fvKey); } catch (e) {}
+  const start = saved ? applyFilter(saved) : Promise.resolve();
+  // ほかのシートから飛んできたときは、指定の行まで移動する
+  if (pendingJump && pendingJump.gid === gid) {
+    const n = pendingJump.row; pendingJump = null;
+    const go = () => { if (noteFrame.contentDocument === d) jump(n); };
+    start.then(() => { go(); setTimeout(go, 300); setTimeout(go, 1200); });
+  }
+  // シートの中のリンク: 同じシートなら行へジャンプ/ルートの絞り込み、別のシートならそのシートの行へ
+  d.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest("a");
+    const href = a ? a.getAttribute("href") || "" : "";
+    const g = /[#?&]gid=(\d+)/.exec(href);
+    if (!g) return;
+    const to = Number(g[1]), fv = /[#?&]fvid=(\d+)/.exec(href), rg = /[#?&]range=[A-Za-z]*(\d+)/.exec(href);
+    if (to === gid) {
+      e.preventDefault();
+      if (fv) { let cur = null; try { cur = localStorage.getItem(fvKey); } catch (x) {} applyFilter(cur === fv[1] ? null : fv[1]); }
+      else if (rg) jump(Number(rg[1]));
+      return;
+    }
+    if (!SHEETS.some((x) => x.gid === to)) return;
+    e.preventDefault();
+    if (rg) { const pj = pendingJump = { gid: to, row: Number(rg[1]) }; setTimeout(() => { if (pendingJump === pj) pendingJump = null; }, 8000); }
+    showSheet(to);
+  });
+}
 noteFrame.addEventListener("load", () => {
   try {
     const d = noteFrame.contentDocument;
@@ -542,14 +692,7 @@ noteFrame.addEventListener("load", () => {
       if (img.complete && !img.naturalWidth) retry();
       else img.addEventListener("error", retry, { once: true });
     });
-    // シート内の「1章｜2章…」のリンクでハブの章を切り替える
-    d.addEventListener("click", (e) => {
-      const a = e.target.closest && e.target.closest("a");
-      const m = a && /[#?&]gid=(\d+)/.exec(a.getAttribute("href") || "");
-      if (!m || !SHEETS.some((x) => x.gid === Number(m[1]))) return;
-      e.preventDefault();
-      showSheet(Number(m[1]));
-    });
+    setupNote(d, place);
   } catch (e) {}
 });
 
