@@ -348,7 +348,9 @@ async function loadTool(frame, tool) {
     const res = await fetch(tool.url, { cache: "no-cache" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     let html = await res.text();
-    const inject = '<base href="' + tool.url + '">' + (tool.font && FONT && storageOk ? '<style>*:not(pre):not(code){font-family:' + FONT + ',sans-serif !important}</style>' : '');
+    const inject = '<base href="' + tool.url + '">' + (tool.font && FONT && storageOk ? '<style>*:not(pre):not(code){font-family:' + FONT + ',sans-serif !important}</style>' : '')
+      // 戦闘アイテムはほぼ売らないので、ドロップツールでは戦闘アイテムのギルと総合計を出さない(素材のギルだけ残す)
+      + (tool.bridge === "drops" ? '<style>.footer-gil .gil-detail span:nth-child(2),.footer-gil>div:nth-child(2){display:none !important}body:has(#tabBattle.active) .item-price-sub,body:has(#tabBattle.active) .price-tag{display:none !important}</style>' : '');
     html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + inject) : inject + html;
     frame.srcdoc = html;
   } catch (e) {
