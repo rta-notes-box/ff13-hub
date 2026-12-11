@@ -179,7 +179,7 @@
 
 // この版の目印。開いたときに、置き場所にもっと新しい版があれば自動で読み込み直す
 // (ブラウザや配信の側が古い版を覚えていて、更新が出てこないことがあるため。確かめるのは開いたときの1回だけ)
-const BUILD = "20261212-083702";
+const BUILD = "20261212-084941";
 // force … 「更新」ボタンから呼ぶとき。新しい版があれば必ず読み込み直す
 async function checkBuild(force) {
   if (location.protocol !== "https:") return;
@@ -367,8 +367,8 @@ async function loadTool(frame, tool) {
     const inject = '<base href="' + tool.url + '">' + (tool.font && FONT && storageOk ? '<style>*:not(pre):not(code){font-family:' + FONT + ',sans-serif !important}</style>' : '')
       + '';
     html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + inject) : inject + html;
-    // 戦闘アイテムはほぼ売らないので、ドロップツールでは戦闘アイテムの値段はフェニックスの尾だけ出す(合計も素材+フェニックスの尾)
-    if (tool.bridge === "drops") html += '<scr'+'ipt>(function(){var P=\'フェニックスの尾\';function fix(){try{var b=currentMode===\'battle\';document.querySelectorAll(\'.slot-card\').forEach(function(c){var n=c.querySelector(\'.item-name\'),p=c.querySelector(\'.item-price-sub\');if(p)p.style.display=(b&&n&&n.textContent!==P)?\'none\':\'\';});document.querySelectorAll(\'.item-add-btn\').forEach(function(x){var p=x.querySelector(\'.price-tag\');if(p)p.style.display=(b&&x.textContent.indexOf(P)<0)?\'none\':\'\';});var ph=state.battle.slots.reduce(function(s,x){return s+(x&&x.name===P?(DATA.battle.allMap[P]||0)*x.qty:0)},0),mat=calcGil(\'material\');var bt=document.getElementById(\'batGilText\');bt.textContent=ph.toLocaleString()+\'G\';if(bt.parentNode.firstChild.nodeType===3)bt.parentNode.firstChild.textContent=P+\': \';document.getElementById(\'totalGilText\').textContent=(mat+ph).toLocaleString()+\' GIL\';}catch(e){}}if(typeof renderGrid!==\'function\')return;var g=renderGrid,d=renderDropPanel;renderGrid=function(){g.apply(this,arguments);fix();};renderDropPanel=function(){d.apply(this,arguments);fix();};})();</scr'+'ipt>';
+    // 戦闘アイテムはほぼ売らないので、ドロップツールでは戦闘アイテムの値段はフェニックスの尾だけ出す(合計も素材+フェニックスの尾)。ニューゲームは最初からポーションを10個持っているので、最初と全リセットのあとはポーション10個から始める
+    if (tool.bridge === "drops") html += '<scr'+'ipt>(function(){var P=\'フェニックスの尾\';function fix(){try{var b=currentMode===\'battle\';document.querySelectorAll(\'.slot-card\').forEach(function(c){var n=c.querySelector(\'.item-name\'),p=c.querySelector(\'.item-price-sub\');if(p)p.style.display=(b&&n&&n.textContent!==P)?\'none\':\'\';});document.querySelectorAll(\'.item-add-btn\').forEach(function(x){var p=x.querySelector(\'.price-tag\');if(p)p.style.display=(b&&x.textContent.indexOf(P)<0)?\'none\':\'\';});var ph=state.battle.slots.reduce(function(s,x){return s+(x&&x.name===P?(DATA.battle.allMap[P]||0)*x.qty:0)},0),mat=calcGil(\'material\');var bt=document.getElementById(\'batGilText\');bt.textContent=ph.toLocaleString()+\'G\';if(bt.parentNode.firstChild.nodeType===3)bt.parentNode.firstChild.textContent=P+\': \';document.getElementById(\'totalGilText\').textContent=(mat+ph).toLocaleString()+\' GIL\';}catch(e){}}if(typeof renderGrid!==\'function\')return;var g=renderGrid,d=renderDropPanel;renderGrid=function(){g.apply(this,arguments);fix();};renderDropPanel=function(){d.apply(this,arguments);fix();};function seed(){try{if(state.battle.slots.every(function(x){return !x})){state.battle.slots[0]={name:\'ポーション\',qty:10};}}catch(e){}}var r0=executeFullReset;executeFullReset=function(){r0.apply(this,arguments);seed();renderGrid();};document.addEventListener(\'DOMContentLoaded\',function(){seed();renderGrid();});})();</scr'+'ipt>';
     frame.srcdoc = html;
   } catch (e) {
     frame.src = tool.url;
