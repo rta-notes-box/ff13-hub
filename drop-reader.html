@@ -217,7 +217,7 @@ document.getElementById('share').onclick=async()=>{
     if('MediaStreamTrackProcessor' in window){mode='track';vid.pause();vid.srcObject=null;pump(curTrack);}
     else{mode='video';vid.srcObject=st;await vid.play();start();}  // 古いブラウザ向け(このページが見えている間だけ読める)
     setStatus('● 共有中（読み取りOK）','on');
-    st.getVideoTracks()[0].onended=()=>{setStatus('✕ 共有が切れました　もう一度「ゲーム画面を共有」を押してください','off');beep();notifyUser('ドロップ読み取り: 共有が切れました','もう一度「ゲーム画面を共有」を押してください');};
+    st.getVideoTracks()[0].onended=()=>{setStatus('共有していません','');};
   }catch(e){setStatus('共有できませんでした: '+e.message,'off');}
 };
 document.getElementById('file').onchange=async e=>{
