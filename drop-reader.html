@@ -130,13 +130,9 @@ rateSel.onchange=()=>{
 // 終わりの判定と「4」の判定は、もとは1秒60回の映像を前提にしたコマ数なので、頻度に合わせて数え直す
 function endFrames(){return Math.max(2,Math.round(END_FRAMES*RATE/60)+1);}
 function need4(){return Math.min(N4,Math.max(2,Math.round(N4*RATE/20)));}
-function frame(){
-  const nowT=performance.now();
-  // 指定した頻度より細かく届いたコマは読み飛ばす(動画ファイルで試すときなど)
-  const due=nowT-lastRun>=1000/RATE-4;
-  if(due&&vid.readyState>=2&&vid.videoWidth){
-    lastRun=nowT;
-    wctx.drawImage(vid,0,0,W,H);computeHP();
+// 1コマ分の読み取り。src は映像(video)か、取り込んだコマ(VideoFrame)。sw,sh はその大きさ
+function processFrame(src,sw,sh){
+    wctx.drawImage(src,0,0,W,H);computeHP();
     const h=ncc('H',HX,HY,6);
     document.getElementById('meter').textContent='ITEMS検出の強さ: '+h.toFixed(2);
     if(h>=T_H){
@@ -144,10 +140,38 @@ function frame(){
       miss=0;const rd=readRows();
       rd.forEach((r,k)=>{if(!best[k]||r.ns+r.ds>best[k].ns+best[k].ds)best[k]=r;});
       show(curItems(),false);  // 読めた分からすぐ表示
-      if(h>bestH){bestH=h;sctx.drawImage(vid,vid.videoWidth*(RX+20)/W,vid.videoHeight*(RY+26)/H,vid.videoWidth*420/W,vid.videoHeight*148/H,0,0,snap.width,snap.height);}
+      if(h>bestH){bestH=h;sctx.drawImage(src,sw*(RX+20)/W,sh*(RY+26)/H,sw*420/W,sh*148/H,0,0,snap.width,snap.height);}
     }else if(inEv){if(++miss>=endFrames()){inEv=false;finalize();}}
+}
+// 動画ファイルで試すとき用: 映像が1コマ進むたびに呼ばれる
+function frame(){
+  const nowT=performance.now();
+  // 指定した頻度より細かく届いたコマは読み飛ばす
+  const due=nowT-lastRun>=1000/RATE-4;
+  if(mode==='video'&&due&&vid.readyState>=2&&vid.videoWidth){
+    lastRun=nowT;
+    processFrame(vid,vid.videoWidth,vid.videoHeight);
   }
   if(vid.requestVideoFrameCallback)vid.requestVideoFrameCallback(frame);else requestAnimationFrame(frame);
+}
+// 画面共有のとき用: 取り込んだコマを直接受け取って読む。
+// 画面の描き直しに頼らないので、このページが別のウィンドウの後ろに隠れていても、最小化していても読み取りが止まらない
+let mode='';
+async function pump(track){
+  const proc=new MediaStreamTrackProcessor({track:track});
+  const rd=proc.readable.getReader();
+  for(;;){
+    let r;
+    try{r=await rd.read();}catch(e){break;}
+    if(r.done)break;
+    const vf=r.value;
+    try{
+      const nowT=performance.now();
+      if(mode==='track'&&track===curTrack&&nowT-lastRun>=1000/RATE-4){lastRun=nowT;processFrame(vf,vf.displayWidth,vf.displayHeight);}
+    }catch(e){}
+    finally{vf.close();}
+    if(track!==curTrack){try{rd.cancel();}catch(e){}break;}
+  }
 }
 function setStatus(t,c){const e=document.getElementById('status');e.textContent=t;e.className=c||'';}
 function beep(){try{const ac=new AudioContext();[0,0.35,0.7].forEach(t=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=880;g.gain.value=0.3;o.connect(g);g.connect(ac.destination);o.start(ac.currentTime+t);o.stop(ac.currentTime+t+0.2);});}catch(e){}}
@@ -155,12 +179,14 @@ function start(){if(started)return;started=true;if(vid.requestVideoFrameCallback
 document.getElementById('share').onclick=async()=>{
   try{const st=await navigator.mediaDevices.getDisplayMedia({video:capOpts(),audio:false});
     curTrack=st.getVideoTracks()[0];
-    vid.srcObject=st;await vid.play();setStatus('● 共有中（読み取りOK）','on');start();
+    if('MediaStreamTrackProcessor' in window){mode='track';vid.pause();vid.srcObject=null;pump(curTrack);}
+    else{mode='video';vid.srcObject=st;await vid.play();start();}  // 古いブラウザ向け(このページが見えている間だけ読める)
+    setStatus('● 共有中（読み取りOK）','on');
     st.getVideoTracks()[0].onended=()=>{setStatus('✕ 共有が切れました　もう一度「ゲーム画面を共有」を押してください','off');beep();};
   }catch(e){setStatus('共有できませんでした: '+e.message,'off');}
 };
 document.getElementById('file').onchange=async e=>{
-  const f=e.target.files[0];if(!f)return;vid.srcObject=null;vid.src=URL.createObjectURL(f);
+  const f=e.target.files[0];if(!f)return;mode='video';if(curTrack){try{curTrack.stop();}catch(_){}curTrack=null;}vid.srcObject=null;vid.src=URL.createObjectURL(f);
   await vid.play();setStatus('● 動画で試し中: '+f.name,'on');start();
 };
 document.getElementById('clear').onclick=()=>{document.getElementById('hist').innerHTML='';battle=0;};
