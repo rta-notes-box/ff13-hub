@@ -24,6 +24,8 @@ h2{margin:0 0 10px;font-size:16px;color:#aaa;font-weight:normal}
 .note{font-size:13px;color:#999;margin-top:8px;line-height:1.6}
 #meter{font-size:12px;color:#777;margin-top:6px}
 .fed{color:#8fd19e;font-size:.85em}
+#track{width:100%;height:440px;border:0;border-radius:6px;background:#0b0f19;resize:vertical}
+#trackMsg{margin-left:10px;font-size:13px;color:#f88}
 </style></head><body>
 <header>
 <button id="share">ゲーム画面を共有</button>
@@ -38,6 +40,7 @@ h2{margin:0 0 10px;font-size:16px;color:#aaa;font-weight:normal}
 </select></label>
 <label class="rate"><input type="checkbox" id="notify">結果をWindowsの通知でも出す</label>
 <label class="rate" id="feedBox" hidden><input type="checkbox" id="feed">結果を「ドロップ」ツールにも自動で入れる</label>
+<label class="rate" id="trackBox" hidden><input type="checkbox" id="trackOn">下にドロップツールを表示して、結果を自動で入れる</label>
 <span id="status">共有していません</span>
 </header>
 <main>
@@ -45,6 +48,7 @@ h2{margin:0 0 10px;font-size:16px;color:#aaa;font-weight:normal}
 <div id="meter"></div></div>
 <div class="panel"><h2>読み取った瞬間の画面</h2><canvas id="snap" width="640" height="226"></canvas>
 <div class="note">数字が読めない時（？）は、この画像で確かめてください。</div></div>
+<div class="panel" id="trackPanel" style="grid-column:1/3" hidden><h2>ドロップ（枠の並びと合計ギル）<span id="trackMsg"></span></h2><iframe id="track" title="ドロップ"></iframe></div>
 <div class="panel" style="grid-column:1/3"><h2>履歴（新しい順）</h2><div id="hist"></div>
 <div class="note">・ゲーム画面は16:9の全体を共有してください（ゲームのウィンドウか、ゲームを全画面で映している画面）。<br>
 ・見本があるアイテム：クレジットチップ／プレミアムチップ／輝コバルト鉱／バリアスモーク／スニークスモーク／パワースモーク／呪われた牙／欠けた牙／高分子体／裂けた革／丈夫な革／落ちた涙／失望の涙／ポーション／医術の心得／B＆W野外用品店／フェニックスの尾／デジタル回路、個数1〜4（4は「1〜3のどれでもない数字」として判定）。ほかの名前は「？」と出るので、右の画像で確認してください。</div></div>
@@ -119,20 +123,51 @@ const inHub=(()=>{try{return parent!==self&&parent.location.origin===location.or
 const feedBox=document.getElementById('feedBox'),feedChk=document.getElementById('feed');
 let feedOn=true;try{feedOn=localStorage.getItem('dropReader.feed')!=='0';}catch(e){}
 if(inHub){feedBox.hidden=false;feedChk.checked=feedOn;feedChk.onchange=()=>{feedOn=feedChk.checked;try{localStorage.setItem('dropReader.feed',feedOn?'1':'0');}catch(e){}};}
+// ハブの外で開いたとき用: このページの下にドロップツールを取り込んで並べ、読んだ結果をそこへ入れる
+const TRACK_URL='https://ossy3126.github.io/FF13_DropTracker/';
+const trackBox=document.getElementById('trackBox'),trackChk=document.getElementById('trackOn'),trackPanel=document.getElementById('trackPanel'),trackFrame=document.getElementById('track'),trackMsg=document.getElementById('trackMsg');
+let trackOn=true;try{trackOn=localStorage.getItem('dropReader.track')!=='0';}catch(e){}
+let trackLoaded=false;
+async function loadTrack(){
+  if(trackLoaded)return;trackLoaded=true;trackMsg.textContent='';
+  try{
+    const res=await fetch(TRACK_URL,{cache:'no-cache'});if(!res.ok)throw new Error('HTTP '+res.status);
+    let html=await res.text();const inject='<base href="'+TRACK_URL+'">';
+    html=/<head[^>]*>/i.test(html)?html.replace(/<head[^>]*>/i,m=>m+inject):inject+html;
+    trackFrame.srcdoc=html;
+  }catch(e){trackLoaded=false;trackMsg.textContent='ドロップツールを読み込めませんでした（ネットにつながっていないと使えません）';}
+}
+function setTrack(on){trackOn=on;trackPanel.hidden=!on;if(on)loadTrack();}
+if(!inHub){trackBox.hidden=false;trackChk.checked=trackOn;setTrack(trackOn);trackChk.onchange=()=>{setTrack(trackChk.checked);try{localStorage.setItem('dropReader.track',trackOn?'1':'0');}catch(e){}};}
+// ドロップツールの「+」ボタンと同じ処理を呼ぶ。素材か戦闘アイテムかは、ツールの一覧にある方へ入れる
+function addToTrack(send){
+  const add=trackFrame.contentWindow.eval("(function(name,qty){var mode=DATA.material.allMap[name]!==undefined?'material':DATA.battle.allMap[name]!==undefined?'battle':null;if(!mode)return false;var keep=currentMode;currentMode=mode;try{for(var i=0;i<qty;i++)addItemToGrid(name);}finally{currentMode=keep;renderGrid();}return true;})");
+  const added=[],skipped=[];
+  for(const it of send){const q=Math.max(1,Math.min(9,it.qty));(add(it.name,q)?added:skipped).push(it.name+'×'+q);}
+  return {added,skipped};
+}
+function fedNote(el,r){
+  const s=document.createElement('span');s.className='fed';
+  s.textContent=r.error?'　→ ドロップに入れられませんでした':(r.added.length?'　→ ドロップに追加: '+r.added.join('、'):'　→ ドロップの対象外');
+  el.appendChild(s);
+}
 let feedId=0;const feedLines={};
 function feedDrops(items,lineEl){
-  if(!inHub||!feedOn)return;
   const send=items.filter(i=>!i.name.startsWith('？')).map(i=>({name:i.name,qty:parseInt(i.cnt,10)||1}));
   if(!send.length)return;
+  if(!inHub){
+    if(!trackOn)return;
+    let r;try{r=addToTrack(send);}catch(e){r={error:true};}
+    fedNote(lineEl,r);return;
+  }
+  if(!feedOn)return;
   const id=++feedId;feedLines[id]=lineEl;
   parent.postMessage({type:'ff13drop',id:id,items:send},location.origin);
 }
 addEventListener('message',e=>{
   if(e.origin!==location.origin||!e.data||e.data.type!=='ff13drop-result')return;
   const el=feedLines[e.data.id];delete feedLines[e.data.id];if(!el)return;
-  const s=document.createElement('span');s.className='fed';
-  s.textContent=e.data.error?'　→ ドロップに入れられませんでした':(e.data.added.length?'　→ ドロップに追加: '+e.data.added.join('、'):'　→ ドロップの対象外');
-  el.appendChild(s);
+  fedNote(el,e.data);
 });
 function finalize(){battle++;show(curItems(),true);curLine=null;}
 function show(items,done){
