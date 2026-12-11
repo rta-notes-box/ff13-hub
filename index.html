@@ -260,8 +260,8 @@ function applySheetList(list) {
     const gid = Number(it && it.gid), name = String((it && it.name) || "").trim();
     if (!Number.isInteger(gid) || !name) continue;
     const k = KNOWN.get(gid);
-    // 知っているシートは今までの扱いのまま。新しいシートは「数字+章」で始まればチャート、それ以外は資料
-    const chart = k ? !!k.chart : (/^\d+章/.test(name) && !/か否か|先か/.test(name));
+    // 知っているシートは今までの扱いのまま。新しいシートは「数字+章」で始まるか、名前に「チャート」が入っていればチャート、それ以外は資料
+    const chart = k ? !!k.chart : ((/^\d+章/.test(name) && !/か否か|先か/.test(name)) || /チャート/.test(name));
     const need = chart ? (needFromName(name) || (k && k.need) || null) : null;
     const o = { gid, name };
     if (chart) o.chart = true;
