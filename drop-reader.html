@@ -54,7 +54,7 @@ const TPL={"H":{"w":86,"h":17,"d":[1.3,2.9,7.9,7.3,8.4,12.3,14.0,15.4,16.2,15.1,
 const W=960,H=540,RX=260,RY=56,RW=450,RH=170;
 const ROWS=[118,138,159,180], NAMEX=289, DIGX=650, HX=310, HY=92;
 const NAMES=['プレミアムチップ','クレジットチップ','輝コバルト鉱','バリアスモーク','スニークスモーク','パワースモーク','呪われた牙','欠けた牙','高分子体','裂けた革','丈夫な革','落ちた涙','失望の涙','ポーション','医術の心得','B＆W野外用品店','フェニックスの尾'], DIGS=['1','2','3'];
-const T_H=0.45, T_N=0.45, T_D=0.8, END_FRAMES=8, T_E=15, N4=3;
+const T_H=0.45, T_N=0.65, T_D=0.8, END_FRAMES=8, T_E=15, N4=3;
 // prepare templates (mean-subtracted)
 const TP={};
 for(const k in TPL){const t=TPL[k];let m=0;for(const v of t.d)m+=v;m/=t.d.length;const z=new Float32Array(t.d.length);let s=0;for(let i=0;i<z.length;i++){z[i]=t.d[i]-m;s+=z[i]*z[i];}TP[k]={w:t.w,h:t.h,z:z,n:Math.sqrt(s)};}
@@ -151,7 +151,7 @@ function processFrame(src,sw,sh){
       show(curItems(),false);  // 読めた分からすぐ表示
       // 確かめ用の画像は、アイテムの行が一番よく読めた瞬間のものにする
       // (「ITEMS」の見出しが出た瞬間だと、まだ名前や個数が出ていないことがあるため)
-      const sc=best.reduce((a,r)=>a+(r?Math.max(0,r.ns)+Math.max(0,r.ds):0),0);
+      const sc=best.reduce((a,r)=>a+(r?(r.ns>=T_N?r.ns:0)+Math.max(0,r.ds):0),0);  // 名前は、読めたと言える強さのときだけ数える(消えかけの画面での弱い一致で撮り直さない)
       if(bestH<0||sc>bestScore+0.01){bestScore=Math.max(sc,bestScore);bestH=h;sctx.drawImage(src,sw*(RX+20)/W,sh*(RY+26)/H,sw*420/W,sh*148/H,0,0,snap.width,snap.height);}
     }else if(inEv){if(++miss>=endFrames()){inEv=false;finalize();}}
 }
