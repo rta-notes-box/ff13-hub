@@ -177,13 +177,27 @@
 <script>
 /* ===== 設定(ここを編集すれば追加・並べ替えができます) ===== */
 
+// この版の目印。開いたときに、置き場所にもっと新しい版があれば自動で読み込み直す
+// (ブラウザや配信の側が古い版を覚えていて、更新が出てこないことがあるため。確かめるのは開いたときの1回だけ)
+const BUILD = "20261212-082219";
+if (location.protocol === "https:") (async () => {
+  try {
+    const t = await (await fetch(location.pathname + "?_=" + Date.now(), { cache: "no-store" })).text();
+    const m = /const BUILD = "([^"]+)"/.exec(t);
+    let done = null; try { done = sessionStorage.getItem("ff13hub.reloaded"); } catch (e) {}
+    if (m && m[1] !== BUILD && done !== m[1]) {
+      try { sessionStorage.setItem("ff13hub.reloaded", m[1]); } catch (e) {}
+      location.replace(location.pathname + "?v=" + m[1]);
+    }
+  } catch (e) {}
+})();
 const TOOLS = [
   { name: "チェーンボーナス", url: "https://ossy3126.github.io/ff13-chain-bonus-calculator/" },
   { name: "ショップ分岐",     url: "https://ossy3126.github.io/ff13-shop-branch/", font: true },
   { name: "ダメージ計算",     url: "https://ossy3126.github.io/ff13-damage-calc/" },
   // ドロップ … ゲーム画面から戦闘結果を読み取り、同じ画面の中のドロップツール(枠と合計ギル)へ自動で入れる
   // keep: true … ほかのツールを見ている間も、裏で動かし続ける(画面の読み取りを止めないため)
-  { name: "ドロップ",         url: "https://rta-notes-box.github.io/ff13-hub/drop-reader.html", keep: true },
+  { name: "ドロップ",         url: "https://rta-notes-box.github.io/ff13-hub/drop-reader.html?v=" + BUILD, keep: true },
 ];
 
 // font: true を付けたツールは、文字をこのフォントに差し替えて表示する
