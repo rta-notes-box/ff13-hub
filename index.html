@@ -148,7 +148,7 @@
 
   <div class="group" role="group" aria-label="ノート">
     <button type="button" id="openNote">ノートを開く</button>
-    <button type="button" id="reloadNote" title="シートを読み込み直す(シートを編集したあとに押す)">更新</button>
+    <button type="button" id="reloadNote" title="シートを今すぐ読み込み直す(編集した内容は、ハブに戻ったときと1分ごとに自動でも取り込みます)">更新</button>
     <button type="button" id="prev" title="前の章"><kbd>Alt+,</kbd>◀</button>
     <select id="sheetSelect" aria-label="ノートのシート"></select>
     <button type="button" id="next" title="次の章">▶<kbd style="margin:0 0 0 5px">Alt+.</kbd></button>
@@ -363,28 +363,91 @@ async function buildSheet(gid) {
     + ".softmerge{overflow:visible !important}"
     + ".softmerge-inner{overflow:visible !important;white-space:nowrap !important;width:auto !important;min-width:100%}"
     + ".waffle thead th{position:sticky;top:0;z-index:3}";
-  return '<!DOCTYPE html><html><head><meta charset="utf-8"><base href="https://docs.google.com/" target="_blank"><style>'
+  // 中身が変わったかどうかを見分けるための目印(取り込むたびに細かい書式が変わるので、HTMLそのものでは比べられない)
+  let h = 7;
+  const mix = (t) => { for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; };
+  view.querySelectorAll("td").forEach((td) => mix(td.className + "|" + td.getAttribute("colspan") + "|" + td.getAttribute("rowspan") + "|" + td.textContent + "\n"));
+  view.querySelectorAll("[data-pos]").forEach((el) => mix(el.getAttribute("data-pos") + "\n"));
+  const sig = h + "|" + css.length + "|" + view.querySelectorAll("img").length;
+  const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><base href="https://docs.google.com/" target="_blank"><style>'
     + css + "</style><style>" + own + "</style></head><body>" + view.outerHTML + "</body></html>";
+  return { html, sig, at: Date.now() };
 }
+// 表示中のシートのスクロール位置(読み込み直したあとに戻すため)
+let keepScroll = null;
+function noteScroll() {
+  try {
+    const v = noteFrame.contentDocument.getElementById("sheets-viewport");
+    return v ? { gid: shownGid, top: v.scrollTop, left: v.scrollLeft } : null;
+  } catch (e) { return null; }
+}
+function rememberScroll() {
+  const pos = noteScroll();
+  keepScroll = pos;
+  // 戻し終わったころに忘れる(章を切り替えたあとで、古い位置に戻してしまわないため)
+  setTimeout(() => { if (keepScroll === pos) keepScroll = null; }, 4000);
+}
+function putSheet(entry) {
+  noteFrame.removeAttribute("src");
+  noteFrame.srcdoc = entry.html;
+}
+const FRESH_MS = 15000;   // これより新しければ、取り込み直さない
+let refreshing = false;
 async function renderSheet(gid, force) {
   const token = ++renderToken;
   try {
-    let html = force ? null : sheetCache.get(gid);
-    if (!html) { html = await buildSheet(gid); sheetCache.set(gid, html); }
+    const cached = sheetCache.get(gid);
+    // 前に取り込んだ分があれば、まずそれをすぐ表示する
+    if (cached && !force) { putSheet(cached); }
+    if (cached && !force && Date.now() - cached.at < FRESH_MS) return;
+    // そのうえで、Googleから最新の内容を取り込み、変わっていたら表示し直す
+    const fresh = await buildSheet(gid);
+    sheetCache.set(gid, fresh);
     if (token !== renderToken) return;
-    noteFrame.removeAttribute("src");
-    noteFrame.srcdoc = html;
+    if (cached && !force && cached.sig === fresh.sig) return;
+    if (cached) rememberScroll();
+    putSheet(fresh);
   } catch (e) {
     if (token !== renderToken) return;
+    if (sheetCache.get(gid)) return;   // 取り込みに失敗しても、前の分が出ていればそのままにする
     noteFrame.removeAttribute("srcdoc");
     noteFrame.src = sheetUrl(gid);
   }
 }
+// 表示中のシートが編集されていないか確かめ、変わっていたら表示し直す(スクロール位置は保つ)
+async function refreshShown() {
+  if (!canRender || NOTE_MODE === "window" || refreshing || document.hidden) return;
+  const gid = state.gid, cached = sheetCache.get(gid);
+  if (!cached || Date.now() - cached.at < FRESH_MS) return;
+  refreshing = true;
+  try {
+    const fresh = await buildSheet(gid);
+    sheetCache.set(gid, fresh);
+    if (state.gid === gid && shownGid === gid && fresh.sig !== cached.sig) {
+      rememberScroll();
+      ++renderToken;
+      putSheet(fresh);
+    }
+  } catch (e) {}
+  refreshing = false;
+}
+// ハブに戻ってきたとき(別の画面でシートを編集したあとなど)と、1分ごとに確かめる
+window.addEventListener("focus", refreshShown);
+document.addEventListener("visibilitychange", refreshShown);
+setInterval(refreshShown, 60000);
 noteFrame.addEventListener("load", () => {
   try {
     const d = noteFrame.contentDocument;
     if (!d) return;
     noteFrame.contentWindow.addEventListener("keydown", onKey);
+    // 読み込み直しの前に見ていた位置へ戻す
+    if (keepScroll && keepScroll.gid === shownGid) {
+      const pos = keepScroll;
+      const back = () => { const v = d.getElementById("sheets-viewport"); if (v) { v.scrollTop = pos.top; v.scrollLeft = pos.left; } };
+      back(); setTimeout(back, 300); setTimeout(back, 1200);
+    }
+    // ノートの中をクリックしたときも、編集されていないか確かめる
+    noteFrame.contentWindow.addEventListener("focus", refreshShown);
     // 浮かせて置いた画像を、覚えておいた行・列の位置に置く
     const place = () => d.querySelectorAll("[data-pos]").forEach((el) => {
       const [sheet, row, col, x, y] = el.dataset.pos.split(",");
