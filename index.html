@@ -102,7 +102,18 @@
   main { flex: 1; min-height: 0; display: flex; gap: 1px; background: var(--line); }
   #notePane { flex: var(--note-ratio); min-width: 0; min-height: 0; display: flex; background: var(--bg); }
   #toolArea { flex: var(--tool-ratio); min-width: 0; min-height: 0; display: grid; gap: 1px; background: var(--line); }
+  main { position: relative; }
+  #toolArea { position: relative; }
   main.note #toolArea { display: none; }
+  /* 裏で動かし続けるツール: 消さずに、見えない状態で置いておく(消すと読み取りが止まるため) */
+  #toolArea .pane.keep:not(.active) {
+    display: flex; position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+    opacity: 0; pointer-events: none; z-index: -1;
+  }
+  main.note #toolArea.haskeep {
+    display: grid; position: absolute; left: 0; top: 0; width: 480px; height: 320px;
+    opacity: 0; pointer-events: none; z-index: -1;
+  }
   main.tool #notePane { display: none; }
   iframe { flex: 1; width: 100%; border: 0; background: #fff; }
 
@@ -171,6 +182,8 @@ const TOOLS = [
   { name: "ショップ分岐",     url: "https://ossy3126.github.io/ff13-shop-branch/", font: true },
   { name: "ダメージ計算",     url: "https://ossy3126.github.io/ff13-damage-calc/" },
   { name: "ドロップ",         url: "https://ossy3126.github.io/FF13_DropTracker/", font: true },
+  // keep: true … ほかのツールを見ている間も、裏で動かし続ける(画面の読み取りを止めないため)
+  { name: "ドロップ読取",     url: "https://rta-notes-box.github.io/ff13-hub/drop-reader.html", keep: true },
 ];
 
 // font: true を付けたツールは、文字をこのフォントに差し替えて表示する
@@ -273,6 +286,8 @@ try { localStorage.setItem("ff13hub.test", "1"); localStorage.removeItem("ff13hu
 
 /* ツールを読み込む。font: true のものはページを取得してフォント指定を足してから表示する */
 async function loadTool(frame, tool) {
+  // ゲーム画面の共有(画面の読み取り)を、埋め込んだツールにも許可する
+  frame.allow = "display-capture";
   if (!(tool.font && FONT && storageOk)) { frame.src = tool.url; return; }
   try {
     const res = await fetch(tool.url, { cache: "no-cache" });
@@ -495,7 +510,8 @@ TOOLS.forEach((tool, i) => {
   toolButtons.push(b);
 
   const pane = document.createElement("section");
-  pane.className = "pane";
+  pane.className = tool.keep ? "pane keep" : "pane";
+  if (tool.keep) toolArea.classList.add("haskeep");
   const head = document.createElement("header");
   const label = document.createElement("span");
   label.textContent = tool.name;
@@ -560,7 +576,7 @@ function toggleTool(i) {
 function render() {
   stage.className = NOTE_MODE === "window" ? "tool" : state.layout;
   const multi = state.visible.length > 1;
-  toolArea.className = multi ? "multi " + state.arrange : "single";
+  toolArea.className = (multi ? "multi " + state.arrange : "single") + (TOOLS.some((t) => t.keep) ? " haskeep" : "");
   panes.forEach((p, i) => p.classList.toggle("active", state.visible.includes(i)));
   toolButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(state.visible.includes(i))));
   allButton.setAttribute("aria-pressed", String(state.visible.length === TOOLS.length));
