@@ -5,6 +5,7 @@ body{margin:0;background:#111;color:#eee;font-family:"UD Digi Kyokasho NK","UD D
 header{padding:10px 16px;background:#1d2733;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 button,label.btn{background:#3a6ea5;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:15px;cursor:pointer;font-family:inherit}
 label.rate{font-size:13px;color:#bbb;display:flex;gap:6px;align-items:center}
+label.rate input{width:16px;height:16px;margin:0}
 label.rate select{font:inherit;background:#26303c;color:#eee;border:1px solid #445;border-radius:5px;padding:5px 6px}
 label.btn input{display:none}
 #status{margin-left:8px;font-size:22px;font-weight:bold;padding:6px 16px;border-radius:8px;background:#333;color:#ccc}
@@ -34,6 +35,7 @@ h2{margin:0 0 10px;font-size:16px;color:#aaa;font-weight:normal}
 <option value="20">1秒に20回</option>
 <option value="60">1秒に60回(重い)</option>
 </select></label>
+<label class="rate"><input type="checkbox" id="notify">結果をWindowsの通知でも出す</label>
 <span id="status">共有していません</span>
 </header>
 <main>
@@ -113,6 +115,7 @@ function show(items,done){
   const t=new Date().toLocaleTimeString();
   const line=items.length?items.map(i=>i.name+' '+i.cnt).join('、'):'ドロップなし';
   const h=document.getElementById('hist');const d=document.createElement('div');d.textContent=`#${battle}（${t}）　${line}`;h.prepend(d);
+  notifyUser('ドロップ #'+battle,line);
 }
 // 読み取りの頻度(1秒あたりの回数)。ゲームが重くならないよう、既定は10回
 const rateSel=document.getElementById('rate');
@@ -173,6 +176,35 @@ async function pump(track){
     if(track!==curTrack){try{rd.cancel();}catch(e){}break;}
   }
 }
+// Windowsの通知(画面の右下に出る知らせ)。チェックを付けたときだけ出す
+const notifyBox=document.getElementById('notify');
+let NOTIFY=false;
+try{NOTIFY=localStorage.getItem('dropReader.notify')==='1';}catch(e){}
+if(!('Notification' in window)){notifyBox.disabled=true;NOTIFY=false;}
+else if(Notification.permission!=='granted')NOTIFY=false;
+notifyBox.checked=NOTIFY;
+notifyBox.onchange=async()=>{
+  if(notifyBox.checked){
+    let p=Notification.permission;
+    if(p!=='granted'){try{p=await Notification.requestPermission();}catch(e){p='denied';}}
+    if(p!=='granted'){
+      notifyBox.checked=false;NOTIFY=false;
+      setStatus('通知が許可されていません（Chromeで通知を許可してください）','off');
+    }else{
+      NOTIFY=true;
+      notifyUser('通知をオンにしました','戦闘が終わるたびに、ここに結果を出します');
+    }
+  }else NOTIFY=false;
+  try{localStorage.setItem('dropReader.notify',NOTIFY?'1':'0');}catch(e){}
+};
+function notifyUser(title,body){
+  if(!NOTIFY||!('Notification' in window)||Notification.permission!=='granted')return;
+  try{
+    // tag を同じにして、古い通知がたまらないようにする。音は鳴らさない(配信に乗らないように)
+    const n=new Notification(title,{body:body,tag:'ff13-drop',renotify:true,silent:true});
+    setTimeout(()=>{try{n.close();}catch(e){}},8000);
+  }catch(e){}
+}
 function setStatus(t,c){const e=document.getElementById('status');e.textContent=t;e.className=c||'';}
 function beep(){try{const ac=new AudioContext();[0,0.35,0.7].forEach(t=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=880;g.gain.value=0.3;o.connect(g);g.connect(ac.destination);o.start(ac.currentTime+t);o.stop(ac.currentTime+t+0.2);});}catch(e){}}
 function start(){if(started)return;started=true;if(vid.requestVideoFrameCallback)vid.requestVideoFrameCallback(frame);else requestAnimationFrame(frame);}
@@ -182,7 +214,7 @@ document.getElementById('share').onclick=async()=>{
     if('MediaStreamTrackProcessor' in window){mode='track';vid.pause();vid.srcObject=null;pump(curTrack);}
     else{mode='video';vid.srcObject=st;await vid.play();start();}  // 古いブラウザ向け(このページが見えている間だけ読める)
     setStatus('● 共有中（読み取りOK）','on');
-    st.getVideoTracks()[0].onended=()=>{setStatus('✕ 共有が切れました　もう一度「ゲーム画面を共有」を押してください','off');beep();};
+    st.getVideoTracks()[0].onended=()=>{setStatus('✕ 共有が切れました　もう一度「ゲーム画面を共有」を押してください','off');beep();notifyUser('ドロップ読み取り: 共有が切れました','もう一度「ゲーム画面を共有」を押してください');};
   }catch(e){setStatus('共有できませんでした: '+e.message,'off');}
 };
 document.getElementById('file').onchange=async e=>{
