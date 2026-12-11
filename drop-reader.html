@@ -95,7 +95,7 @@ function readRows(){
     out.push({n:bn,ns:ns,ns2:ns2,d:bd,ds:ds});}
   return out;
 }
-let inEv=false,miss=0,best=[null,null,null,null],bestH=-1,battle=0;
+let inEv=false,miss=0,best=[null,null,null,null],bestH=-1,bestScore=-1,battle=0;
 const vid=document.getElementById('vid'),snap=document.getElementById('snap'),sctx=snap.getContext('2d');
 function curItems(){
   const items=[];
@@ -139,11 +139,14 @@ function processFrame(src,sw,sh){
     const h=ncc('H',HX,HY,6);
     document.getElementById('meter').textContent='ITEMS検出の強さ: '+h.toFixed(2);
     if(h>=T_H){
-      if(!inEv){inEv=true;best=[null,null,null,null];bestH=-1;cnt4=[0,0,0,0];}
+      if(!inEv){inEv=true;best=[null,null,null,null];bestH=-1;bestScore=-1;cnt4=[0,0,0,0];}
       miss=0;const rd=readRows();
       rd.forEach((r,k)=>{if(!best[k]||r.ns+r.ds>best[k].ns+best[k].ds)best[k]=r;});
       show(curItems(),false);  // 読めた分からすぐ表示
-      if(h>bestH){bestH=h;sctx.drawImage(src,sw*(RX+20)/W,sh*(RY+26)/H,sw*420/W,sh*148/H,0,0,snap.width,snap.height);}
+      // 確かめ用の画像は、アイテムの行が一番よく読めた瞬間のものにする
+      // (「ITEMS」の見出しが出た瞬間だと、まだ名前や個数が出ていないことがあるため)
+      const sc=best.reduce((a,r)=>a+(r?Math.max(0,r.ns)+Math.max(0,r.ds):0),0);
+      if(bestH<0||sc>bestScore+0.01){bestScore=Math.max(sc,bestScore);bestH=h;sctx.drawImage(src,sw*(RX+20)/W,sh*(RY+26)/H,sw*420/W,sh*148/H,0,0,snap.width,snap.height);}
     }else if(inEv){if(++miss>=endFrames()){inEv=false;finalize();}}
 }
 // 動画ファイルで試すとき用: 映像が1コマ進むたびに呼ばれる
