@@ -81,6 +81,8 @@ function ncc(key,x0,y0,r,rx){
   return best;
 }
 function digE(y){let s=0,n=0;for(let yy=y-2;yy<y+20;yy++)for(let x=646;x<676;x++){const v=hp[(yy-RY)*RW+x-RX];s+=v*v;n++;}return Math.sqrt(s/n);}
+// 数字の枠の左半分の濃さ。「1」は右寄せで左半分が空くが、2〜6はここにも線がある
+function leftE(y){let s=0,n=0;for(let yy=y;yy<y+18;yy++)for(let x=650;x<660;x++){const v=hp[(yy-RY)*RW+x-RX];s+=v*v;n++;}return Math.sqrt(s/n);}
 let cnt4=[0,0,0,0];
 function readRows(){
   const out=[];
@@ -88,6 +90,8 @@ function readRows(){
     if(best[k]&&best[k].ns>=0.8&&best[k].ns-best[k].ns2>=0.1&&best[k].ds>=0.9){out.push(best[k]);continue;}  // 読めた行はもう探さない
     let bd=null,ds=-1;for(const d of DIGS){const s=ncc(d,DIGX,y,3);if(s>ds){ds=s;bd=d;}}
     const e=digE(y);
+    // 背景の光で「1」の一致が少し下がっただけのときに「4」と読み違えないよう、左半分が空いていれば「1」と確定する
+    if(bd==='1'&&ds>=0.6&&ds<T_D&&leftE(y)<10)ds=T_D;
     let bn=null,ns=-1,ns2=-1;
     if(ds>=0.3||e>=T_E){for(const n of NAMES){const s=ncc(n,NAMEX,y,3,23);if(s>ns){ns2=ns;ns=s;bn=n;}else if(s>ns2)ns2=s;}}  // 名前は横にスライドして出てくるので横に広く探す
     // ポーションだけは5個・6個もあるので、その数字も確かめる(ほかのアイテムでは3との読み違いを避けるため使わない)
