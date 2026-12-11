@@ -181,7 +181,8 @@ const TOOLS = [
   { name: "チェーンボーナス", url: "https://ossy3126.github.io/ff13-chain-bonus-calculator/" },
   { name: "ショップ分岐",     url: "https://ossy3126.github.io/ff13-shop-branch/", font: true },
   { name: "ダメージ計算",     url: "https://ossy3126.github.io/ff13-damage-calc/" },
-  { name: "ドロップ",         url: "https://ossy3126.github.io/FF13_DropTracker/", font: true },
+  // bridge: "drops" … ドロップ読取が読んだ結果を、このツールへ自動で入れる(そのために中身を取り込んで表示する)
+  { name: "ドロップ",         url: "https://ossy3126.github.io/FF13_DropTracker/", font: true, bridge: "drops" },
   // keep: true … ほかのツールを見ている間も、裏で動かし続ける(画面の読み取りを止めないため)
   { name: "ドロップ読取",     url: "https://rta-notes-box.github.io/ff13-hub/drop-reader.html", keep: true },
 ];
@@ -321,15 +322,33 @@ let storageOk = false;
 try { localStorage.setItem("ff13hub.test", "1"); localStorage.removeItem("ff13hub.test"); storageOk = true; } catch (e) {}
 
 /* ツールを読み込む。font: true のものはページを取得してフォント指定を足してから表示する */
+// ドロップ読取から届いた結果を、「ドロップ」ツールの枠に入れる
+let dropFrame = null;
+window.addEventListener("message", (e) => {
+  if (e.origin !== location.origin || !e.data || e.data.type !== "ff13drop" || !Array.isArray(e.data.items)) return;
+  const added = [], skipped = [];
+  try {
+    // ツール側の「+」ボタンと同じ処理を呼ぶ。素材か戦闘アイテムかは、ツールの一覧にある方へ入れる
+    const add = dropFrame.contentWindow.eval("(function(name,qty){var mode=DATA.material.allMap[name]!==undefined?'material':DATA.battle.allMap[name]!==undefined?'battle':null;if(!mode)return false;var keep=currentMode;currentMode=mode;try{for(var i=0;i<qty;i++)addItemToGrid(name);}finally{currentMode=keep;renderGrid();}return true;})");
+    for (const it of e.data.items) {
+      const qty = Math.max(1, Math.min(9, Number(it.qty) || 1));
+      (add(String(it.name), qty) ? added : skipped).push(it.name + "×" + qty);
+    }
+  } catch (err) {
+    e.source.postMessage({ type: "ff13drop-result", id: e.data.id, error: true }, e.origin);
+    return;
+  }
+  e.source.postMessage({ type: "ff13drop-result", id: e.data.id, added, skipped }, e.origin);
+});
 async function loadTool(frame, tool) {
   // ゲーム画面の共有(画面の読み取り)を、埋め込んだツールにも許可する
   frame.allow = "display-capture";
-  if (!(tool.font && FONT && storageOk)) { frame.src = tool.url; return; }
+  if (!((tool.font && FONT && storageOk) || tool.bridge)) { frame.src = tool.url; return; }
   try {
     const res = await fetch(tool.url, { cache: "no-cache" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     let html = await res.text();
-    const inject = '<base href="' + tool.url + '"><style>*:not(pre):not(code){font-family:' + FONT + ',sans-serif !important}</style>';
+    const inject = '<base href="' + tool.url + '">' + (tool.font && FONT && storageOk ? '<style>*:not(pre):not(code){font-family:' + FONT + ',sans-serif !important}</style>' : '');
     html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + inject) : inject + html;
     frame.srcdoc = html;
   } catch (e) {
@@ -794,6 +813,7 @@ TOOLS.forEach((tool, i) => {
   const frame = document.createElement("iframe");
   frame.title = tool.name;
   loadTool(frame, tool);
+  if (tool.bridge === "drops") dropFrame = frame;
   // ツール内にフォーカスがあってもショートカットが効くようにする
   // (ハブを同じ ossy3126.github.io に置いたときだけ有効)
   frame.addEventListener("load", () => {
