@@ -203,48 +203,84 @@ const NOTE_WIDTH = 0.6;
 const SHEET_MODE = "edit";
 
 // chart: true が ◀ ▶ で順送りされる章。need はその分岐を選んだときだけ通る章
+// ノートのシート一覧。これは「最初の手がかり」で、起動のたびにGoogleから今の一覧を取り込んで置き換える
+// (シートを足したり消したり、名前を変えたりしても、ハブを作り直さなくて済むようにするため)。
+// chart … チャート(章)のシート / need … そのシートを使うルートの条件
 const SHEETS = [
+  { gid: 1451707882, name: "Read First" },
+  { gid: 1755312961, name: "戦闘集" },
+  { gid: 462176230,  name: "事前知識" },
+  { gid: 691106285,  name: "クラッシュ回避方法" },
   { gid: 1531982601, name: "1章", chart: true },
   { gid: 385424101,  name: "2章", chart: true },
   { gid: 512000003,  name: "3章", chart: true },
   { gid: 512000004,  name: "4章", chart: true },
   { gid: 512000005,  name: "5章", chart: true },
+  { gid: 148821466,  name: "6章でバイオを習得するか否か" },
   { gid: 512000061,  name: "6章バイオなし", chart: true, need: { bio: "no" } },
   { gid: 512000062,  name: "6章バイオあり", chart: true, need: { bio: "yes" } },
-  { gid: 512000071,  name: "7章(5章でエーテルスモーク使用)",   chart: true, need: { ether: "used" } },
-  { gid: 512000072,  name: "7章(5章でエーテルスモーク未使用)", chart: true, need: { ether: "unused" } },
+  { gid: 512000071,  name: "7章(5章でエーテルスモーク使用）",   chart: true, need: { ether: "used" } },
+  { gid: 512000072,  name: "7章(5章でエーテルスモーク未使用）", chart: true, need: { ether: "unused" } },
   { gid: 512000081,  name: "8章バイオなし", chart: true, need: { bio: "no" } },
   { gid: 512000082,  name: "8章バイオあり", chart: true, need: { bio: "yes" } },
-  { gid: 512000091,  name: "9章(5章でエーテルスモーク使用)",   chart: true, need: { ether: "used" } },
-  { gid: 512000092,  name: "9章(5章でエーテルスモーク未使用)", chart: true, need: { ether: "unused" } },
+  { gid: 512000091,  name: "9章(5章でエーテルスモーク使用）",   chart: true, need: { ether: "used" } },
+  { gid: 512000092,  name: "9章(5章でエーテルスモーク未使用）", chart: true, need: { ether: "unused" } },
   { gid: 512000100,  name: "10章", chart: true },
-  { gid: 512000111,  name: "11章ヴェーターラ1st",  chart: true, need: { first: "v" } },
+  { gid: 1782555395, name: "シドブロウ戦術" },
   { gid: 512000112,  name: "11章ペナンガラン1st", chart: true, need: { first: "p" } },
   { gid: 512000120,  name: "12章", chart: true },
   { gid: 512000130,  name: "13章", chart: true },
-
-  { gid: 1451707882, name: "Read First" },
-  { gid: 462176230,  name: "事前知識" },
-  { gid: 691106285,  name: "クラッシュ回避方法" },
-  { gid: 148821466,  name: "6章でバイオを習得するか否か" },
-  { gid: 751557756,  name: "バルト1パワースモークなし" },
-  { gid: 1782555395, name: "シドブロウ戦術" },
-  { gid: 818030401,  name: "ヴェーターラ先かペナンガラン先か" },
-  { gid: 1755312961, name: "戦闘集" },
   { gid: 1243859078, name: "デバフ付与確率計算機" },
-  { gid: 380703555,  name: "メニュー操作&買い物・改造のコマンドのみ" },
   { gid: 243544593,  name: "敵避けについて" },
   { gid: 1360637947, name: "適避け参考" },
   { gid: 1454958098, name: "金策表" },
-  { gid: 872225924,  name: "金策表(スピカ回収あり)" },
-  { gid: 395744374,  name: "金策表(スピカ回収なし)" },
+  { gid: 872225924,  name: "金策表（スピカ回収あり)" },
+  { gid: 395744374,  name: "金策表（スピカ回収なし)" },
   { gid: 1057098039, name: "ライトCP" },
   { gid: 887960038,  name: "スノウCP" },
   { gid: 664532601,  name: "サッズCP" },
   { gid: 762500907,  name: "ヴァニラCP" },
   { gid: 766286955,  name: "スモークドロップ一覧" },
-  { gid: 385424086,  name: "2章(旧・計算表)" },
 ];
+const KNOWN = new Map(SHEETS.map((s) => [s.gid, s]));
+// シートの名前から、ルートの条件を読み取る
+function needFromName(name) {
+  if (/バイオなし/.test(name)) return { bio: "no" };
+  if (/バイオあり/.test(name)) return { bio: "yes" };
+  if (/エーテルスモーク未使用/.test(name)) return { ether: "unused" };
+  if (/エーテルスモーク使用/.test(name)) return { ether: "used" };
+  if (/ヴェーターラ1st/.test(name)) return { first: "v" };
+  if (/ペナンガラン1st/.test(name)) return { first: "p" };
+  return null;
+}
+// 取り込んだ一覧( [{gid, name}] )で SHEETS を置き換える。中身が変わったら true
+function applySheetList(list) {
+  const next = [];
+  for (const it of list) {
+    const gid = Number(it && it.gid), name = String((it && it.name) || "").trim();
+    if (!Number.isInteger(gid) || !name) continue;
+    const k = KNOWN.get(gid);
+    // 知っているシートは今までの扱いのまま。新しいシートは「数字+章」で始まればチャート、それ以外は資料
+    const chart = k ? !!k.chart : (/^\d+章/.test(name) && !/か否か|先か/.test(name));
+    const need = chart ? (needFromName(name) || (k && k.need) || null) : null;
+    const o = { gid, name };
+    if (chart) o.chart = true;
+    if (need) o.need = need;
+    next.push(o);
+  }
+  if (!next.length) return false;
+  const same = next.length === SHEETS.length && next.every((x, i) => x.gid === SHEETS[i].gid && x.name === SHEETS[i].name);
+  if (same) return false;
+  SHEETS.length = 0;
+  SHEETS.push(...next);
+  return true;
+}
+// 前回取り込んだ一覧があれば、まずそれを使う(起動してすぐ正しい一覧を出すため)
+try {
+  const savedList = JSON.parse(localStorage.getItem("ff13hub.sheets") || "null");
+  if (Array.isArray(savedList)) applySheetList(savedList);
+} catch (e) {}
+const firstChart = () => (SHEETS.find((x) => x.chart) || SHEETS[0]).gid;
 
 const LAYOUTS = [
   { id: "both", name: "ノート+ツール" },
@@ -264,15 +300,15 @@ const state = {
   tool: 0,
   visible: [0],      // いま表示しているツール(複数可)
   arrange: "rows",   // 複数表示のときの並べ方: rows=縦 / cols=横 / grid=格子
-  gid: SHEETS[0].gid,
-  lastChart: SHEETS[0].gid,
+  gid: firstChart(),
+  lastChart: firstChart(),
   route: { bio: "no", ether: "used", first: "v" },
 };
 try {
   const saved = JSON.parse(localStorage.getItem("ff13hub.state") || "{}");
   Object.assign(state, saved, { route: Object.assign(state.route, saved.route) });
 } catch (e) {}
-if (!SHEETS.some((s) => s.gid === state.gid)) state.gid = SHEETS[0].gid;
+if (!SHEETS.some((s) => s.gid === state.gid)) state.gid = firstChart();
 if (!LAYOUTS.some((l) => l.id === state.layout)) state.layout = "both";
 if (!(state.tool >= 0 && state.tool < TOOLS.length)) state.tool = 0;
 if (!Array.isArray(state.visible)) state.visible = [state.tool];
@@ -307,7 +343,10 @@ function persist() {
 
 /* --- ノート --- */
 function inRoute(s) {
-  return !!s.chart && Object.entries(s.need || {}).every(([k, v]) => state.route[k] === v);
+  // 条件に合うシートだけをルートに入れる。ただし、選んだ分岐のシートがそもそも無い場合(消した場合など)は、
+  // その条件は無視して、ある方のシートをルートに入れる
+  return !!s.chart && Object.entries(s.need || {}).every(([k, v]) =>
+    state.route[k] === v || !SHEETS.some((x) => x.chart && x.need && x.need[k] === state.route[k]));
 }
 function sheetUrl(gid) {
   const base = "https://docs.google.com/spreadsheets/d/" + SHEET_ID;
@@ -414,8 +453,33 @@ async function renderSheet(gid, force) {
     noteFrame.src = sheetUrl(gid);
   }
 }
+// シートの一覧(増えた・消えた・名前が変わった)をGoogleから取り込んで、選択肢に反映する
+let listAt = 0;
+async function refreshSheetList(force) {
+  if (!canRender) return;
+  if (!force && Date.now() - listAt < 60000) return;
+  listAt = Date.now();
+  try {
+    const res = await fetch("https://docs.google.com/spreadsheets/d/" + SHEET_ID + "/htmlview", { credentials: "omit" });
+    if (!res.ok) return;
+    const text = await res.text();
+    const list = [...text.matchAll(/items\.push\(\{name: "((?:[^"\\]|\\.)*)", pageUrl: "[^"]*", gid: "(\d+)"/g)].map((m) => {
+      let name = m[1];
+      try { name = JSON.parse('"' + m[1].replace(/\\x([0-9a-fA-F]{2})/g, "\\u00$1") + '"'); } catch (e) {}
+      return { gid: Number(m[2]), name: name.trim() };
+    });
+    if (!list.length) return;
+    try { localStorage.setItem("ff13hub.sheets", JSON.stringify(list)); } catch (e) {}
+    if (!applySheetList(list)) return;
+    if (!SHEETS.some((x) => x.gid === state.lastChart)) state.lastChart = (SHEETS.find(inRoute) || SHEETS[0]).gid;
+    buildSheetSelect();
+    // 見ていたシートが消されていたら、チャートの先頭に移る
+    if (!SHEETS.some((x) => x.gid === state.gid)) showSheet((SHEETS.find(inRoute) || SHEETS[0]).gid);
+  } catch (e) {}
+}
 // 表示中のシートが編集されていないか確かめ、変わっていたら表示し直す(スクロール位置は保つ)
 async function refreshShown() {
+  refreshSheetList();
   if (!canRender || NOTE_MODE === "window" || refreshing || document.hidden) return;
   const gid = state.gid, cached = sheetCache.get(gid);
   if (!cached || Date.now() - cached.at < FRESH_MS) return;
@@ -535,7 +599,7 @@ openButton.addEventListener("click", () => openNote(state.gid, true));
 if (NOTE_MODE === "window") $("layoutGroup").hidden = true;
 else openButton.hidden = true;
 $("reloadNote").hidden = !(canRender && NOTE_MODE !== "window");
-$("reloadNote").addEventListener("click", () => renderSheet(state.gid, true));
+$("reloadNote").addEventListener("click", () => { refreshSheetList(true); renderSheet(state.gid, true); });
 $("prev").addEventListener("click", () => step(-1));
 $("next").addEventListener("click", () => step(1));
 for (const [key, input] of Object.entries(routeInputs)) {
@@ -671,6 +735,7 @@ document.addEventListener("keydown", onKey);
 buildSheetSelect();
 showSheet(state.gid, false);
 render();
+refreshSheetList(true);
 </script>
 </body>
 </html>
