@@ -179,18 +179,21 @@
 
 // この版の目印。開いたときに、置き場所にもっと新しい版があれば自動で読み込み直す
 // (ブラウザや配信の側が古い版を覚えていて、更新が出てこないことがあるため。確かめるのは開いたときの1回だけ)
-const BUILD = "20261212-082219";
-if (location.protocol === "https:") (async () => {
+const BUILD = "20261212-082640";
+// force … 「更新」ボタンから呼ぶとき。新しい版があれば必ず読み込み直す
+async function checkBuild(force) {
+  if (location.protocol !== "https:") return;
   try {
     const t = await (await fetch(location.pathname + "?_=" + Date.now(), { cache: "no-store" })).text();
     const m = /const BUILD = "([^"]+)"/.exec(t);
     let done = null; try { done = sessionStorage.getItem("ff13hub.reloaded"); } catch (e) {}
-    if (m && m[1] !== BUILD && done !== m[1]) {
+    if (m && m[1] !== BUILD && (force || done !== m[1])) {
       try { sessionStorage.setItem("ff13hub.reloaded", m[1]); } catch (e) {}
       location.replace(location.pathname + "?v=" + m[1]);
     }
   } catch (e) {}
-})();
+}
+checkBuild(false);
 const TOOLS = [
   { name: "チェーンボーナス", url: "https://ossy3126.github.io/ff13-chain-bonus-calculator/" },
   { name: "ショップ分岐",     url: "https://ossy3126.github.io/ff13-shop-branch/", font: true },
@@ -777,7 +780,7 @@ openButton.addEventListener("click", () => openNote(state.gid, true));
 if (NOTE_MODE === "window") $("layoutGroup").hidden = true;
 else openButton.hidden = true;
 $("reloadNote").hidden = !(canRender && NOTE_MODE !== "window");
-$("reloadNote").addEventListener("click", () => { refreshSheetList(true); renderSheet(state.gid, true); });
+$("reloadNote").addEventListener("click", () => { refreshSheetList(true); renderSheet(state.gid, true); checkBuild(true); });
 $("prev").addEventListener("click", () => step(-1));
 $("next").addEventListener("click", () => step(1));
 for (const [key, input] of Object.entries(routeInputs)) {
