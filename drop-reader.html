@@ -6,6 +6,8 @@ header{padding:10px 16px;background:#1d2733;display:flex;gap:10px;align-items:ce
 button,label.btn{background:#3a6ea5;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:15px;cursor:pointer;font-family:inherit}
 label.btn input{display:none}
 #status{margin-left:8px;font-size:14px;color:#9cc}
+label.rate{font-size:13px;color:#bbb;display:flex;gap:6px;align-items:center}
+label.rate select{font:inherit;background:#26303c;color:#eee;border:1px solid #445;border-radius:5px;padding:5px 6px}
 main{padding:16px;display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .panel{background:#1b1b1b;border-radius:8px;padding:14px}
 h2{margin:0 0 10px;font-size:16px;color:#aaa;font-weight:normal}
@@ -22,6 +24,13 @@ h2{margin:0 0 10px;font-size:16px;color:#aaa;font-weight:normal}
 <button id="share">ゲーム画面を共有</button>
 <label class="btn">動画ファイルで試す<input type="file" id="file" accept="video/*"></label>
 <button id="clear">履歴を消す</button>
+<label class="rate">読み取りの頻度
+<select id="rate">
+<option value="5">1秒に5回(最も軽い)</option>
+<option value="10">1秒に10回(標準)</option>
+<option value="20">1秒に20回</option>
+<option value="60">1秒に60回(重い)</option>
+</select></label>
 <span id="status">待機中</span>
 </header>
 <main>
@@ -87,7 +96,7 @@ function curItems(){
   const items=[];
   for(const r of best){if(!r)continue;
     const k=best.indexOf(r);
-    if(r.ns>=T_N)items.push({name:r.n,cnt:r.ds>=T_D?r.d:(cnt4[k]>=N4?'4':'？')});
+    if(r.ns>=T_N)items.push({name:r.n,cnt:r.ds>=T_D?r.d:(cnt4[k]>=Math.min(N4,Math.max(2,Math.round(N4*RATE/20)))?'4':'？')});
     else if(r.ds>=T_D)items.push({name:'？（見本のない名前）',cnt:r.d});}
   return items;
 }
@@ -102,8 +111,27 @@ function show(items,done){
   const line=items.length?items.map(i=>i.name+' '+i.cnt).join('、'):'ドロップなし';
   const h=document.getElementById('hist');const d=document.createElement('div');d.textContent=`#${battle}（${t}）　${line}`;h.prepend(d);
 }
+// 読み取りの頻度(1秒あたりの回数)。ゲームが重くならないよう、既定は10回
+const rateSel=document.getElementById('rate');
+let RATE=10;
+try{const r=Number(localStorage.getItem('dropReader.rate'));if([5,10,20,60].includes(r))RATE=r;}catch(e){}
+rateSel.value=String(RATE);
+let lastRun=0,curTrack=null;
+// 取り込む側(画面共有)にも同じ頻度と、必要十分な大きさ(横1280まで)を指定する。ここを下げるとゲームへの負担が一番減る
+function capOpts(){return {frameRate:{ideal:RATE,max:RATE},width:{max:1280},height:{max:720}};}
+rateSel.onchange=()=>{
+  RATE=Number(rateSel.value);
+  try{localStorage.setItem('dropReader.rate',String(RATE));}catch(e){}
+  if(curTrack&&curTrack.readyState==='live')curTrack.applyConstraints(capOpts()).catch(()=>{});
+};
+// 終わりの判定と「4」の判定は、もとは1秒60回の映像を前提にしたコマ数なので、頻度に合わせて時間で数える
+function endFrames(){return Math.max(2,Math.round(END_FRAMES*RATE/60)+1);}
 function frame(){
-  if(vid.readyState>=2&&vid.videoWidth){
+  const nowT=performance.now();
+  // 指定した頻度より細かく届いたコマは読み飛ばす(動画ファイルで試すときなど)
+  const due=nowT-lastRun>=1000/RATE-4;
+  if(due&&vid.readyState>=2&&vid.videoWidth){
+    lastRun=nowT;
     wctx.drawImage(vid,0,0,W,H);computeHP();
     const h=ncc('H',HX,HY,6);
     document.getElementById('meter').textContent='ITEMS検出の強さ: '+h.toFixed(2);
@@ -113,13 +141,14 @@ function frame(){
       rd.forEach((r,k)=>{if(!best[k]||r.ns+r.ds>best[k].ns+best[k].ds)best[k]=r;});
       show(curItems(),false);  // 読めた分からすぐ表示
       if(h>bestH){bestH=h;sctx.drawImage(vid,vid.videoWidth*(RX+20)/W,vid.videoHeight*(RY+26)/H,vid.videoWidth*420/W,vid.videoHeight*148/H,0,0,snap.width,snap.height);}
-    }else if(inEv){if(++miss>=END_FRAMES){inEv=false;finalize();}}
+    }else if(inEv){if(++miss>=endFrames()){inEv=false;finalize();}}
   }
   if(vid.requestVideoFrameCallback)vid.requestVideoFrameCallback(frame);else requestAnimationFrame(frame);
 }
 function start(){if(vid.requestVideoFrameCallback)vid.requestVideoFrameCallback(frame);else requestAnimationFrame(frame);}
 document.getElementById('share').onclick=async()=>{
-  try{const st=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:60},audio:false});
+  try{const st=await navigator.mediaDevices.getDisplayMedia({video:capOpts(),audio:false});
+    curTrack=st.getVideoTracks()[0];
     vid.srcObject=st;await vid.play();document.getElementById('status').textContent='読み取り中（画面共有）';start();
     st.getVideoTracks()[0].onended=()=>document.getElementById('status').textContent='共有が終わりました';
   }catch(e){document.getElementById('status').textContent='共有できませんでした: '+e.message;}
