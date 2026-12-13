@@ -179,7 +179,7 @@
 
 // この版の目印。開いたときに、置き場所にもっと新しい版があれば自動で読み込み直す
 // (ブラウザや配信の側が古い版を覚えていて、更新が出てこないことがあるため。確かめるのは開いたときの1回だけ)
-const BUILD = "20261214-060555";
+const BUILD = "20261214-060621";
 // force … 「更新」ボタンから呼ぶとき。新しい版があれば必ず読み込み直す
 async function checkBuild(force) {
   if (location.protocol !== "https:") return;
@@ -780,7 +780,16 @@ openButton.addEventListener("click", () => openNote(state.gid, true));
 if (NOTE_MODE === "window") $("layoutGroup").hidden = true;
 else openButton.hidden = true;
 $("reloadNote").hidden = !(canRender && NOTE_MODE !== "window");
-$("reloadNote").addEventListener("click", () => { refreshSheetList(true); renderSheet(state.gid, true); checkBuild(true); });
+// ドロップの枠が「ページがありません(404)」のまま残ったとき、「更新」で読み込み直す。
+// 正しく開けているとき(中に結果の欄があるとき)は触らない(読み取りを止めないため)。
+function reviveKeepFrames() {
+  document.querySelectorAll("#toolArea .pane.keep iframe").forEach((f) => {
+    let ok = true;
+    try { ok = !!(f.contentDocument && f.contentDocument.getElementById("result")); } catch (e) { ok = true; }
+    if (!ok && f.src) f.src = f.src.split("&_r=")[0] + "&_r=" + Date.now();
+  });
+}
+$("reloadNote").addEventListener("click", () => { refreshSheetList(true); renderSheet(state.gid, true); reviveKeepFrames(); checkBuild(true); });
 $("prev").addEventListener("click", () => step(-1));
 $("next").addEventListener("click", () => step(1));
 for (const [key, input] of Object.entries(routeInputs)) {
