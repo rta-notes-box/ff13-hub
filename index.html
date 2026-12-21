@@ -179,13 +179,13 @@
 
 // この版の目印。開いたときに、置き場所にもっと新しい版があれば自動で読み込み直す
 // (ブラウザや配信の側が古い版を覚えていて、更新が出てこないことがあるため。確かめるのは開いたときの1回だけ)
-const BUILD = "20261221-145500";
+const BUILD = "20261221-145800";
 // force … 「更新」ボタンから呼ぶとき。新しい版があれば必ず読み込み直す
 async function checkBuild(force) {
   if (location.protocol !== "https:") return;
   try {
     const t = await (await fetch(location.pathname + "?_=" + Date.now(), { cache: "no-store" })).text();
-    const m = /const BUILD = "20261221-145500"]+)"/.exec(t);
+    const m = /const BUILD = "([^"]+)"/.exec(t);
     let done = null; try { done = sessionStorage.getItem("ff13hub.reloaded"); } catch (e) {}
     if (m && m[1] !== BUILD && (force || done !== m[1])) {
       try { sessionStorage.setItem("ff13hub.reloaded", m[1]); } catch (e) {}
