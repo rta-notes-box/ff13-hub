@@ -179,7 +179,7 @@
 
 // この版の目印。開いたときに、置き場所にもっと新しい版があれば自動で読み込み直す
 // (ブラウザや配信の側が古い版を覚えていて、更新が出てこないことがあるため。確かめるのは開いたときの1回だけ)
-const BUILD = "20261222-101500";
+const BUILD = "20261222-134000";
 // force … 「更新」ボタンから呼ぶとき。新しい版があれば必ず読み込み直す
 async function checkBuild(force) {
   if (location.protocol !== "https:") return;
@@ -225,6 +225,8 @@ const SHEET_MODE = "edit";
 // chart … チャート(章)のシート / need … そのシートを使うルートの条件
 const SHEETS = [
   { gid: 1451707882, name: "Read First" },
+  { gid: 512000902,  name: "目次" },
+  { gid: 512000903,  name: "更新履歴" },
   { gid: 1755312961, name: "戦闘集" },
   { gid: 462176230,  name: "事前知識" },
   { gid: 691106285,  name: "クラッシュ回避方法" },
@@ -247,6 +249,7 @@ const SHEETS = [
   { gid: 512000112,  name: "11章ペナンガラン1st", chart: true, need: { first: "p" } },
   { gid: 512000120,  name: "12章", chart: true },
   { gid: 512000130,  name: "13章", chart: true },
+  { gid: 947805511,  name: "簡易版（全章）", chart: true },
   { gid: 1243859078, name: "デバフ付与確率計算機" },
   { gid: 243544593,  name: "敵避けについて" },
   { gid: 1360637947, name: "適避け参考" },
@@ -258,6 +261,8 @@ const SHEETS = [
   { gid: 664532700,  name: "サッズCP" },
   { gid: 762501000,  name: "ヴァニラCP" },
   { gid: 766286955,  name: "スモークドロップ一覧" },
+  { gid: 512000900,  name: "分岐早見表" },
+  { gid: 512000901,  name: "スモーク時間メモ" },
 ];
 const KNOWN = new Map(SHEETS.map((s) => [s.gid, s]));
 // シートの名前から、ルートの条件を読み取る
