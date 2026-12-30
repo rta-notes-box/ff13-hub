@@ -179,7 +179,7 @@
 
 // この版の目印。開いたときに、置き場所にもっと新しい版があれば自動で読み込み直す
 // (ブラウザや配信の側が古い版を覚えていて、更新が出てこないことがあるため。確かめるのは開いたときの1回だけ)
-const BUILD = "20261222-151500";
+const BUILD = "20261231-064802";
 // force … 「更新」ボタンから呼ぶとき。新しい版があれば必ず読み込み直す
 async function checkBuild(force) {
   if (location.protocol !== "https:") return;
@@ -359,6 +359,28 @@ window.addEventListener("message", (e) => {
     return;
   }
   e.source.postMessage({ type: "ff13drop-result", id: e.data.id, added, skipped }, e.origin);
+});
+// ショップ分岐から「ドロップの一覧の個数を教えて」と聞かれたら、「ドロップ」の中の一覧 (名前と個数) を返す
+// 返すのは名前と個数だけ。聞いてきたのがハブの中のツールのときだけ答える
+const toolFrames = [];
+function dropCounts() {
+  for (const f of toolFrames) {
+    try {
+      const inner = f.contentWindow.document.getElementById("track");
+      const w = inner ? inner.contentWindow : f.contentWindow;
+      const st = w.eval("typeof state === 'object' && state && state.material && state.battle ? state : null");
+      if (!st) continue;
+      const items = {};
+      for (const mode of ["material", "battle"]) for (const s of st[mode].slots) if (s) items[s.name] = (items[s.name] || 0) + s.qty;
+      return items;
+    } catch (e) {}
+  }
+  return null;
+}
+window.addEventListener("message", (e) => {
+  if (!e.data || e.data.type !== "ff13shop-drops?" || !toolFrames.some((f) => f.contentWindow === e.source)) return;
+  const items = dropCounts();
+  e.source.postMessage({ type: "ff13shop-drops", id: e.data.id, ok: !!items, items }, e.origin === "null" ? "*" : e.origin);
 });
 async function loadTool(frame, tool) {
   // ゲーム画面の共有(画面の読み取り)を、埋め込んだツールにも許可する
@@ -845,6 +867,7 @@ TOOLS.forEach((tool, i) => {
   const frame = document.createElement("iframe");
   frame.title = tool.name;
   loadTool(frame, tool);
+  toolFrames.push(frame);
   if (tool.bridge === "drops") dropFrame = frame;
   // ツール内にフォーカスがあってもショートカットが効くようにする
   // (ハブを同じ ossy3126.github.io に置いたときだけ有効)
