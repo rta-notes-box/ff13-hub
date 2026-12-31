@@ -179,7 +179,7 @@
 
 // この版の目印。開いたときに、置き場所にもっと新しい版があれば自動で読み込み直す
 // (ブラウザや配信の側が古い版を覚えていて、更新が出てこないことがあるため。確かめるのは開いたときの1回だけ)
-const BUILD = "20261231-162812";
+const BUILD = "20261231-164438";
 // force … 「更新」ボタンから呼ぶとき。新しい版があれば必ず読み込み直す
 async function checkBuild(force) {
   if (location.protocol !== "https:") return;
@@ -388,6 +388,11 @@ window.addEventListener("message", (e) => {
   if (!d || d.type !== "ff13shop-verdict" || !toolFrames.some((f) => f.contentWindow === e.source)) return;
   shopVerdict = { tab: String(d.tab || ""), cls: String(d.cls || ""), main: String(d.main || ""), sub: String(d.sub || "") };
   pushVerdict();
+});
+// 「ドロップ」がニューゲームを見つけたら、ほかのツールにも知らせる (ショップ分岐が前の走りの入力を消す)
+window.addEventListener("message", (e) => {
+  if (!e.data || e.data.type !== "ff13-newgame" || !toolFrames.some((f) => f.contentWindow === e.source)) return;
+  for (const f of toolFrames) { if (f.contentWindow !== e.source) { try { f.contentWindow.postMessage({ type: "ff13shop-reset", why: "newgame" }, "*"); } catch (err) {} } }
 });
 setInterval(pushVerdict, 2000); // 「ドロップ」があとから読み込まれたときのため
 // 「ドロップ」が控えている所持ギル ({v:金額, at:読んだ時刻, scr:画面, shopAt:店の画面が出始めた時刻})。控えていなければ null
